@@ -4,13 +4,15 @@ const fs = require("node:fs");
 const path = require("node:path");
 const ts = require("typescript");
 const vm = require("node:vm");
+// CommonJS packages (dayjs and its plugins) as `import x from "…"` expects them.
+const withDefault = m => (m && m.__esModule ? m : Object.assign({ default: m }, m));
 
 // Load a src/utils/*.ts file (and its ./ imports) through the TS transpiler.
 const load = (file) => {
   const src = fs.readFileSync(path.join(__dirname, "../src/utils", file), "utf8");
   const { outputText } = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } });
   const mod = { exports: {} };
-  const localRequire = (id) => (id.startsWith("./") ? load(id.slice(2).replace(/\.js$/, ".ts")) : require(id));
+  const localRequire = (id) => (id.startsWith("./") ? load(id.slice(2).replace(/\.js$/, ".ts")) : withDefault(require(id)));
   vm.runInNewContext(outputText, { module: mod, exports: mod.exports, require: localRequire });
   return mod.exports;
 };
@@ -70,4 +72,22 @@ test("describeRates", () => {
   assert.equal(F.describeRates([13, 13, 13], "£"), "£13.00/h");
   assert.equal(F.describeRates([14.5, 12, 13], "£"), "£12.00–£14.50/h");
   assert.equal(F.describeRates([0, null], "£"), null);
+});
+
+test("timesheet periods: Monday weeks in the company time zone", () => {
+  const P = load("timesheetPeriod.ts");
+  const iso = r => [r.start.toISOString(), r.end.toISOString()];
+  // Sunday 29 Nov 2026 — belongs to the week that began Mon 23 Nov.
+  const sun = new Date("2026-11-29T10:35:00Z");
+  assert.deepEqual(iso(P.timesheetPeriodRange("weekly", sun, "Europe/London")), ["2026-11-23T00:00:00.000Z", "2026-11-30T00:00:00.000Z"]);
+  // The fortnight contains the current week and is on the fixed 14-day grid.
+  const [bs, be] = iso(P.timesheetPeriodRange("biweekly", sun, "Europe/London"));
+  assert.equal(be > "2026-11-29", true);
+  assert.equal(bs <= "2026-11-23T00:00:00.000Z", true);
+  assert.equal((new Date(bs) - new Date("2024-01-01T00:00:00Z")) / 86400000 % 14, 0);
+  assert.deepEqual(iso(P.timesheetPeriodRange("monthly", sun, "Europe/London")), ["2026-11-01T00:00:00.000Z", "2026-12-01T00:00:00.000Z"]);
+  // Summer time: the week starts at local midnight (23:00 UTC the day before).
+  assert.deepEqual(iso(P.timesheetPeriodRange("weekly", new Date("2026-07-01T12:00:00Z"), "Europe/London")), ["2026-06-28T23:00:00.000Z", "2026-07-05T23:00:00.000Z"]);
+  // Monday just after local midnight counts as the new week.
+  assert.equal(iso(P.timesheetPeriodRange("weekly", new Date("2026-07-05T23:30:00Z"), "Europe/London"))[0], "2026-07-05T23:00:00.000Z");
 });
