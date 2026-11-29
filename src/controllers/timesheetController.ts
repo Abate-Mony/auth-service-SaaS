@@ -14,46 +14,17 @@ import timezone from "dayjs/plugin/timezone.js";
 import { isManagementRole } from "../utils/roles.js";
 import { approvedOvertimeMinutesOf, splitAssignmentPay } from "../utils/pay.js";
 import { fetchImageBuffer } from "../utils/fetchImageBuffer.js";
+import { timesheetPeriodRange, type TimesheetPeriod } from "../utils/timesheetPeriod.js";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
 
-type Period = "weekly" | "biweekly" | "monthly";
+type Period = TimesheetPeriod;
 
-const getPeriodRange = (period: Period) => {
-  const now = dayjs();
-
-  switch (period) {
-    case "weekly": {
-      const start = now.startOf("week");
-      const end = start.add(1, "week");
-
-      return {
-        start: start.toDate(),
-        end: end.toDate(),
-      };
-    }
-
-    case "biweekly": {
-      const start = now.startOf("week");
-      const end = start.add(2, "week");
-
-      return {
-        start: start.toDate(),
-        end: end.toDate(),
-      };
-    }
-
-    case "monthly": {
-      const start = now.startOf("month");
-      const end = start.add(1, "month");
-
-      return {
-        start: start.toDate(),
-        end: end.toDate(),
-      };
-    }
-  }
+// Current week/fortnight/month in the company's time zone (Monday weeks).
+const getPeriodRange = async (period: Period, companyId: unknown) => {
+  const company = await Company.findById(companyId).select("timezone").lean();
+  return timesheetPeriodRange(period, new Date(), company?.timezone || TZ);
 };
 const ALLOWED_PERIODS: Period[] = ["weekly", "biweekly", "monthly"];
 
@@ -90,9 +61,10 @@ const payableMinutesOf = (assignment: {
 const buildTimesheetSummary = async (
   workerId: string,
   period: Period,
+  companyId: unknown,
   range?: { start: Date; end: Date }
 ) => {
-  const { start, end } = range ?? getPeriodRange(period);
+  const { start, end } = range ?? (await getPeriodRange(period, companyId));
 
   const assignments = await JobAssignment.find({
     worker: workerId,
@@ -160,7 +132,7 @@ const parseExplicitRange = (req: Request): { start: Date; end: Date } | undefine
 export const getMyTimesheet: MiddlewareFn = async (req, res) => {
   const period = parsePeriod(req);
   const range = parseExplicitRange(req);
-  const { start, end, summary } = await buildTimesheetSummary(req.user.user_id.toString(), period, range);
+  const { start, end, summary } = await buildTimesheetSummary(req.user.user_id.toString(), period, req.user.company_id, range);
 
   res.status(StatusCodes.OK).json({ success: true, period, start, end, summary });
 };
@@ -181,7 +153,7 @@ export const getWorkerTimesheet: MiddlewareFn = async (req, res) => {
 
   const period = parsePeriod(req);
   const range = parseExplicitRange(req);
-  const { start, end, summary } = await buildTimesheetSummary(id as string, period, range);
+  const { start, end, summary } = await buildTimesheetSummary(id as string, period, req.user.company_id, range);
 
   res.status(StatusCodes.OK).json({ success: true, period, start, end, summary });
 };
