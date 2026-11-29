@@ -27,6 +27,14 @@ test("tidyAddress removes repeats but keeps everything else", () => {
   assert.equal(A.tidyAddress("House, 07479391536, Chippenham, Wiltshire, SN14 0UG, Wiltshire"), "House, 07479391536, Chippenham, Wiltshire, SN14 0UG");
   assert.equal(A.tidyAddress(""), "");
   assert.equal(A.tidyAddress("Unit 4, Corsham Business Park"), "Unit 4, Corsham Business Park");
+  // A business name must not swallow the town (real case from the dry run).
+  assert.equal(
+    A.tidyAddress("Amesbury Dental Care, Salisbury Street, Amesbury, Salisbury SP4 7HD, UK"),
+    "Amesbury Dental Care, Salisbury Street, Amesbury, Salisbury SP4 7HD, UK"
+  );
+  assert.equal(A.tidyAddress("Box Hill, Box, Corsham SN13 8AN"), "Box Hill, Box, Corsham SN13 8AN");
+  assert.equal(A.tidyAddress("Chippenham SN14, UK, Chippenham, SN14"), "Chippenham SN14, UK");
+  assert.equal(A.tidyAddress("15-27 Gee St, London EC1V 3RD, UK, London, EC1V 3RD"), "15-27 Gee St, London EC1V 3RD, UK");
 });
 
 test("cleanAddress removes repeats, countries and phone numbers", () => {

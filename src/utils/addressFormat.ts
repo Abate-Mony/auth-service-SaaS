@@ -18,13 +18,22 @@ const containsWords = (outer: string[], inner: string[]) => {
     return false;
 };
 
+// A UK postcode, or just its first half ("SN13 0ES", "SN13", "EC1V").
+const OUTWARD = /^[a-z]{1,2}\d[a-z\d]?$/;
+const INWARD = /^\d[a-z]{2}$/;
+const hasPostcode = (w: string[]) => w.some(t => OUTWARD.test(t)) && w.some(t => OUTWARD.test(t) || INWARD.test(t));
+
 /**
- * Removes comma-separated parts that repeat, or that are fully covered by
- * another part ("Corsham SN13" and "SN13 0ES" inside "Corsham SN13 0ES";
- * "Bradford on Avon" inside "Bradford-on-Avon BA15 1NL"). Whole words
- * only, so "Box" is kept next to "Boxford Rd". Order is preserved and
- * nothing else is changed — no countries or phone numbers are removed
- * here (see cleanAddress in timesheetFormat.ts for the display version).
+ * Removes comma-separated parts that repeat exactly, or that are covered by
+ * a "town + postcode" part ("Corsham SN13" and "SN13 0ES" inside "Corsham
+ * SN13 0ES"; "Bradford on Avon" inside "Bradford-on-Avon BA15 1NL").
+ *
+ * Only a part with a postcode can cover another — otherwise a business or
+ * street name swallows the town: "Amesbury Dental Care, …, Amesbury" must
+ * keep "Amesbury". Whole words only, so "Box" is kept next to "Boxford
+ * Rd". Order is preserved and nothing else is changed — no countries or
+ * phone numbers are removed here (see cleanAddress in timesheetFormat.ts
+ * for the display version).
  */
 export function tidyAddress(input: string | null | undefined): string {
     if (!input) return input ?? "";
@@ -36,7 +45,8 @@ export function tidyAddress(input: string | null | undefined): string {
             if (j === i) return false;
             const same = words[j].join(" ") === words[i].join(" ");
             // An identical earlier part wins; otherwise a longer part that covers this one.
-            return same ? j < i : words[j].length > words[i].length && containsWords(words[j], words[i]);
+            if (same) return j < i;
+            return words[j].length > words[i].length && hasPostcode(words[j]) && containsWords(words[j], words[i]);
         });
     });
     return kept.join(", ");
