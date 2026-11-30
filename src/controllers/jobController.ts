@@ -773,6 +773,7 @@ export const createJob: MiddlewareFn = async (req, res): Promise<void> => {
             jobs = await Job.create(
                 scheduleDays.map(d => ({
                     ...baseJobFields,
+                    task: d.task ?? "",
                     date: d.date,
                     startTime: d.startTime,
                     endTime: d.endTime,
@@ -1356,6 +1357,8 @@ export const duplicateJob: MiddlewareFn = async (req, res) => {
         ...jobData,
 
         title: shiftDays ? jobData.title : `${jobData.title} (Copy)`,
+        // A day's task ("Clean room 3") belongs to that day, not the copy.
+        task: "",
         date: shiftDays ? dayjs.utc(jobData.date).add(shiftDays, "day").toDate() : jobData.date,
         // A copy is its own booking — keeping the group would turn
         // "Day 1 of 3" into "Day 1 of 4" on the originals.
@@ -1487,7 +1490,7 @@ export const getJob: MiddlewareFn = async (
     });
 };
 const UPDATE_JOB_ALLOWED_FIELDS = [
-    "title", "description", "location", "address", "coordinates",
+    "title", "description", "task", "location", "address", "coordinates",
     "requiredWorkers", "priority", "supervisor", "payRate", "chargeRate", "chargeType", "chargeAmount",
     "notes", "instructions", "status","geofenceMode","geofenceRadiusMeters",
     "openToClaims", "requiresApproval", "checklist", "autoAccept",
@@ -1850,6 +1853,10 @@ export const updateJob: MiddlewareFn = async (req, res) => {
     };
     for (const key of UPDATE_JOB_ALLOWED_FIELDS) {
         if (req.body[key] !== undefined) updateFields[key] = req.body[key];
+    }
+    if (updateFields.task !== undefined) {
+        updateFields.task = typeof updateFields.task === "string" ? updateFields.task.trim() : "";
+        if (updateFields.task.length > 500) throw new BadRequestError("The task is too long (max 500 characters).");
     }
     // Same cap as createJob — the admin UI resends the whole list (including
     // already-completed items, to preserve worker progress), so this only

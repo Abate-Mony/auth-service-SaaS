@@ -59,6 +59,9 @@ const JobSchema = new Schema(
         },
         title: { type: String, required: true, trim: true },
         description: { type: String, required: true, trim: true },
+        // This day's own task ("Clean room 3"), shown to the worker above the
+        // description. Set per day when booking several days; "" = none.
+        task: { type: String, default: "", trim: true, maxlength: 500 },
 
         // ── Where ─────────────────────────────────────────────────────────
         location: { type: String, required: true, trim: true },
