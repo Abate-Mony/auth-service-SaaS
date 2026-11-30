@@ -5,16 +5,19 @@ import { toUtcDay } from "./dates.js";
  * "Several days" bookings: a manager picks individual dates (not a repeat
  * pattern) and each becomes its own one-off Job, linked by `bookingGroup`.
  *
- * Payload: `schedule: [{ date: "2026-11-23", startTime: "09:00", endTime: "13:00" }, …]`
- * (array or JSON string). Each day may have its own times.
+ * Payload: `schedule: [{ date: "2026-11-23", startTime: "09:00", endTime: "13:00", task: "Clean room 1" }, …]`
+ * (array or JSON string). Each day may have its own times, and an optional
+ * task — saved on that day's job (Job.task) and shown above its description.
  */
 
 export const MAX_SCHEDULE_DAYS = 60;
+export const MAX_DAY_TASK = 500;
 
 export interface ScheduleDay {
     date: Date; // UTC midnight of the shift day, same as Job.date
     startTime: string;
     endTime: string;
+    task?: string;
 }
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -52,7 +55,9 @@ export function parseSchedule(raw: unknown, today: Date = new Date()): ScheduleD
             throw new BadRequestError(`${dateStr}: start and finish time are required (HH:mm)`);
         }
         if (startTime === endTime) throw new BadRequestError(`${dateStr}: start and finish can't be the same`);
-        return { date, startTime, endTime };
+        const task = typeof d?.task === "string" ? d.task.trim() : "";
+        if (task.length > MAX_DAY_TASK) throw new BadRequestError(`${dateStr}: the task is too long (max ${MAX_DAY_TASK} characters)`);
+        return task ? { date, startTime, endTime, task } : { date, startTime, endTime };
     });
 
     return days.sort((a, b) => a.date.getTime() - b.date.getTime() || a.startTime.localeCompare(b.startTime));

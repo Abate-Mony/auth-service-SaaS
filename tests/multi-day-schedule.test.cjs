@@ -23,7 +23,7 @@ function loadTs(relative, stubs) {
 
 class BadRequestError extends Error {}
 const toUtcDay = d => { const x = new Date(typeof d === "string" && d.length === 10 ? `${d}T00:00:00.000Z` : d); return new Date(Date.UTC(x.getUTCFullYear(), x.getUTCMonth(), x.getUTCDate())); };
-const { parseSchedule, describeDays, MAX_SCHEDULE_DAYS } = loadTs("src/utils/multiDaySchedule.ts", {
+const { parseSchedule, describeDays, MAX_SCHEDULE_DAYS, MAX_DAY_TASK } = loadTs("src/utils/multiDaySchedule.ts", {
     "/customErrors.js": { BadRequestError },
     "/dates.js": { toUtcDay },
 });
@@ -75,4 +75,16 @@ test("describeDays groups by month and trims long lists", () => {
     assert.equal(describeDays([d("2026-11-30"), d("2026-12-01")], fmt), "Mon 30 Nov, Tue 1 Dec");
     const seven = ["23","24","25","26","27","28","29"].map(x => d(`2026-11-${x}`));
     assert.match(describeDays(seven, fmt), /and 2 more$/);
+});
+
+test("each day can carry its own task", () => {
+    const out = parseSchedule([
+        { date: "2026-11-23", startTime: "09:00", endTime: "11:00", task: "  Clean room 1 " },
+        { date: "2026-11-24", startTime: "09:00", endTime: "11:00", task: "" },
+        { date: "2026-11-27", startTime: "09:00", endTime: "11:00" },
+    ], today);
+    assert.equal(out[0].task, "Clean room 1");
+    assert.equal("task" in out[1], false);
+    assert.equal("task" in out[2], false);
+    assert.throws(() => parseSchedule([{ date: "2026-11-23", startTime: "09:00", endTime: "11:00", task: "x".repeat(MAX_DAY_TASK + 1) }], today), /too long/);
 });
