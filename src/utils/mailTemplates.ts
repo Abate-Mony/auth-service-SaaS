@@ -527,6 +527,63 @@ export async function sendMissedShiftManagerAlert({
   });
 }
 
+// "Nobody's clocked in yet" — see sendLateClockInAlerts.ts. Sent to every
+// manager a short while after a shift starts, while there's still time to
+// ring the worker or send cover (markMissedShifts covers the after-the-end case).
+export async function sendLateClockInManagerAlert({
+  manager,
+  workerNames,
+  minutesLate,
+  job,
+  company,
+}: {
+  manager: { email: string; fullname: string };
+  workerNames: string[];
+  minutesLate: number;
+  job: ShiftJob;
+  company: CompanyRef;
+}) {
+  const firstName = manager.fullname.split(" ")[0];
+  const when = dayjs(job.date).tz(TZ).format("dddd D MMMM");
+  const link = `${process.env.CLIENT_URL}/jobs/${job._id}`;
+  const many = workerNames.length > 1;
+  const who = workerNames.length ? workerNames.join(", ") : "A worker";
+  const lead = `${who} ${many ? "haven't" : "hasn't"} clocked in yet — the shift started ${minutesLate} minutes ago.`;
+
+  const body = `
+    <p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#475569;">
+      Hi ${firstName}, ${lead}
+    </p>
+
+    <table style="width:100%;border-collapse:collapse;background:#F8FAFC;border-radius:12px;padding:4px 16px;">
+      ${detailRow("Job", job.title)}
+      ${detailRow("Date", when)}
+      ${detailRow("Time", `${job.startTime} – ${job.endTime}`)}
+      ${detailRow("Location", job.address ? `${job.location}, ${job.address}` : job.location)}
+    </table>
+
+    ${button(link, "View job")}
+
+    <p style="margin:0;font-size:13px;color:#94A3B8;">
+      They may be running late or forgot to clock in. If nobody clocks in before the shift ends, it'll be marked as missed.
+    </p>`;
+
+  await sendCompanyEmail({
+    company,
+    to: manager.email,
+    subject: `Not clocked in: ${job.title} — ${who}`,
+    text:
+      `Hi ${firstName},\n\n` +
+      `${lead}\n\n` +
+      `Job: ${job.title}\n` +
+      `Date: ${when}\n` +
+      `Time: ${job.startTime} – ${job.endTime}\n` +
+      `Location: ${job.location}\n\n` +
+      `View job: ${link}`,
+    html: layout({ heading: "Not clocked in yet", body }),
+  });
+}
+
 // Plain "this job starts in about an hour" FYI to the job's own creator —
 // see sendJobStartingSoonCreatorAlerts.ts. Unlike sendUnfilledShiftUrgentAlert,
 // this fires for every job regardless of staffing and goes only to

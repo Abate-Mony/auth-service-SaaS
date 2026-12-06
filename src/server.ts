@@ -287,6 +287,7 @@ const start = async (): Promise<void> => {
       runCronJob("sendUnfilledShiftUrgentAlerts", "schedule");
       runCronJob("sendJobStartingSoonCreatorAlerts", "schedule");
       runCronJob("autoCloseAbandonedShifts", "schedule");
+      runCronJob("sendLateClockInAlerts", "schedule");
       runCronJob("markMissedShifts", "schedule");
     });
     // 8am UTC — a reminder email landing at 1am does nobody any good.

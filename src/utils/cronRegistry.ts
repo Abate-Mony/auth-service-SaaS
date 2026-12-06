@@ -8,6 +8,7 @@ import { sendUnfilledShiftUrgentAlerts } from "./sendUnfilledShiftUrgentAlerts.j
 import { sendJobStartingSoonCreatorAlerts } from "./sendJobStartingSoonCreatorAlerts.js";
 import { autoCloseAbandonedShifts } from "./autoCloseAbandonedShifts.js";
 import { markMissedShifts } from "./markMissedShifts.js";
+import { sendLateClockInAlerts } from "./sendLateClockInAlerts.js";
 import { sendOverduePaymentReminders } from "./sendPaymentReminders.js";
 import { sendStaleQuoteRequestReminders } from "./sendStaleQuoteRequestReminders.js";
 import { expireTrials } from "./expireTrials.js";
@@ -41,6 +42,7 @@ CRON_JOBS: CronJobDefinition[] = [
   { name: "sendUnfilledShiftUrgentAlerts", label: "Alert managers of unfilled shifts (urgent)", schedule: "Every minute", fn: sendUnfilledShiftUrgentAlerts },
   { name: "sendJobStartingSoonCreatorAlerts", label: "Alert job creators of jobs starting soon", schedule: "Every minute", fn: sendJobStartingSoonCreatorAlerts },
   { name: "autoCloseAbandonedShifts", label: "Auto-close abandoned shifts", schedule: "Every minute", fn: autoCloseAbandonedShifts },
+  { name: "sendLateClockInAlerts", label: "Alert managers when nobody has clocked in", schedule: "Every minute", fn: sendLateClockInAlerts },
   { name: "markMissedShifts", label: "Mark missed shifts", schedule: "Every minute", fn: markMissedShifts },
   { name: "sendOverduePaymentReminders", label: "Send overdue payment reminders", schedule: "Daily at 08:00 UTC", fn: sendOverduePaymentReminders },
   { name: "sendStaleQuoteRequestReminders", label: "Send stale quote request reminders", schedule: "Hourly", fn: sendStaleQuoteRequestReminders },

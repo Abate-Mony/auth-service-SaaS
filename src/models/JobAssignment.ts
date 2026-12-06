@@ -128,6 +128,9 @@ const JobAssignmentSchema = new Schema(
     // checkedInAt/checkedOutAt the same way manuallyAdjustAssignment does)
     // or declines (status stays "missed shift", resubmission allowed until
     // the deadline) via reviewMissedShiftRequest.
+    // Set when managers were told this worker hadn't clocked in shortly after
+    // the shift started — see sendLateClockInAlerts.ts. Once per assignment.
+    lateClockInAlertSentAt: { type: Date, default: null },
     missedShiftDetectedAt: { type: Date, default: null },
     missedShiftReviewDeadline: { type: Date, default: null },
     missedShiftReviewStatus: {
