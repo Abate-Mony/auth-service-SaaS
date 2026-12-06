@@ -137,6 +137,20 @@ export const getAllUser: MiddlewareFn = async (
     // Workers shouldn't be listing users at all
     throw new UnauthorizedError("Not allowed to view users");
   }
+  // ?onShift=true — only workers clocked in right now (an open, in-progress
+  // assignment), for the dashboard's "Workers Active" card. Same condition
+  // the dashboard uses for that count and its "Working Now" list.
+  const onShift = req.query.onShift === "true" || req.query.onShift === "1";
+  if (onShift) {
+    const openWorkerIds = await JobAssignment.distinct("worker", {
+      company: queryObject.company,
+      status: "in-progress",
+      checkedInAt: { $ne: null },
+      checkedOutAt: null,
+      isDeleted: { $ne: true },
+    });
+    queryObject._id = { $ne: currentUser.user_id, $in: openWorkerIds };
+  }
   // queryObject.createdBy = re
   if (search) {
     const userSearch = [
@@ -187,8 +201,58 @@ export const getAllUser: MiddlewareFn = async (
         as: "stats",
       },
     },
+    // The shift they're clocked into right now, if any — job, clock-in
+    // time, distance from the site, and whether they're on a break.
+    {
+      $lookup: {
+        from: "jobassignments",
+        let: { workerId: "$_id" },
+        pipeline: [
+          {
+            $match: {
+              $expr: { $eq: ["$worker", "$$workerId"] },
+              status: "in-progress",
+              checkedInAt: { $ne: null },
+              checkedOutAt: null,
+              isDeleted: { $ne: true },
+            },
+          },
+          { $sort: { checkedInAt: -1 } },
+          { $limit: 1 },
+          {
+            $lookup: {
+              from: "jobs",
+              let: { jobId: "$job" },
+              pipeline: [
+                { $match: { $expr: { $eq: ["$_id", "$$jobId"] } } },
+                { $project: { title: 1, location: 1, startTime: 1, endTime: 1 } },
+              ],
+              as: "job",
+            },
+          },
+          {
+            $project: {
+              _id: 0,
+              assignmentId: "$_id",
+              job: { $first: "$job" },
+              checkedInAt: 1,
+              checkInDistanceMeters: 1,
+              checkInFlagged: 1,
+              onBreak: {
+                $gt: [
+                  { $size: { $filter: { input: { $ifNull: ["$breaks", []] }, as: "b", cond: { $and: [{ $ne: ["$$b.startedAt", null] }, { $eq: [{ $ifNull: ["$$b.endedAt", null] }, null] }] } } } },
+                  0,
+                ],
+              },
+            },
+          },
+        ],
+        as: "currentShift",
+      },
+    },
     {
       $addFields: {
+        currentShift: { $ifNull: [{ $first: "$currentShift" }, null] },
         jobsCompleted: { $ifNull: [{ $first: "$stats.jobsCompleted" }, 0] },
         hoursThisWeek: {
           $round: [{ $divide: [{ $ifNull: [{ $first: "$stats.minutesThisWeek" }, 0] }, 60] }, 1],
