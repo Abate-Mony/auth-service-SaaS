@@ -163,7 +163,8 @@ export const getRecurringJob: MiddlewareFn = async (req, res) => {
 
   const schedule = await recurringJobModel
     .findOne({ _id: id, company: getReqUser(req).company_id })
-    .populate("templateJob")
+    // Client name, not just its id, so the header can show who it's for
+    .populate({ path: "templateJob", populate: { path: "client", select: "name" } })
     .populate("defaultWorkers", "fullname email profilePhoto autoAcceptAssignments")
     .populate("createdBy", "fullname")
     .lean();
@@ -200,7 +201,7 @@ export const updateRecurringJob: MiddlewareFn = async (req, res) => {
   const { id } = req.params;
   const {
     frequency, interval, daysOfWeek, endDate, maxOccurrences, defaultWorkers, workerPayRates, startTime, endTime,
-    payRate, chargeRate, chargeType, chargeAmount, geofenceMode, geofenceRadiusMeters, autoAccept,
+    payRate, chargeRate, chargeType, chargeAmount, geofenceMode, geofenceRadiusMeters, autoAccept, title,
   } = req.body;
 
   const schedule = await recurringJobModel.findOne({ _id: id, company: getReqUser(req).company_id });
@@ -224,6 +225,13 @@ export const updateRecurringJob: MiddlewareFn = async (req, res) => {
   if (geofenceRadiusMeters !== undefined && (typeof geofenceRadiusMeters !== "number" || geofenceRadiusMeters < 0)) {
     throw new BadRequestError("geofenceRadiusMeters must be a non-negative number");
   }
+  const nextTitle = typeof title === "string" ? title.trim() : undefined;
+  if (title !== undefined && (typeof title !== "string" || !nextTitle)) {
+    throw new BadRequestError("title must be a non-empty string");
+  }
+  if (nextTitle && nextTitle.length > 200) {
+    throw new BadRequestError("title must be 200 characters or fewer");
+  }
   if (workerPayRates !== undefined) {
     if (!Array.isArray(workerPayRates)) throw new BadRequestError("workerPayRates must be an array");
     for (const entry of workerPayRates) {
@@ -244,7 +252,7 @@ export const updateRecurringJob: MiddlewareFn = async (req, res) => {
   const templateFieldsChanged =
     startTime !== undefined || endTime !== undefined || payRate !== undefined || chargeRate !== undefined ||
     chargeType !== undefined || chargeAmount !== undefined || geofenceMode !== undefined || geofenceRadiusMeters !== undefined ||
-    autoAccept !== undefined;
+    autoAccept !== undefined || nextTitle !== undefined;
 
   if (templateFieldsChanged) {
     const templateJob = await Job.findById(schedule.templateJob);
@@ -271,7 +279,29 @@ export const updateRecurringJob: MiddlewareFn = async (req, res) => {
     // occurrences generated AFTER this save pick up the new value —
     // whatever's already created is left exactly as it was.
     if (autoAccept !== undefined) templateJob.autoAccept = !!autoAccept;
+    if (nextTitle !== undefined) templateJob.title = nextTitle;
     await templateJob.save();
+  }
+
+  // Renaming (e.g. fixing a typo) is the one change that also applies to
+  // shifts already generated — a name isn't a term someone agreed to the way
+  // a time or rate is, and leaving the old spelling on upcoming shifts is the
+  // whole problem being fixed. Upcoming shifts only (today onwards, not
+  // completed or cancelled): past ones stay as they were on timesheets and
+  // invoices already sent.
+  let renamedShifts = 0;
+  if (nextTitle !== undefined) {
+    const renamed = await Job.updateMany(
+      {
+        recurringJob: id,
+        date: { $gte: toUtcDay(new Date()) },
+        status: { $nin: ["completed", "cancelled"] },
+        isDeleted: false,
+        title: { $ne: nextTitle },
+      },
+      { $set: { title: nextTitle } }
+    );
+    renamedShifts = renamed.modifiedCount;
   }
 
   if (frequency !== undefined) {
@@ -363,13 +393,14 @@ export const updateRecurringJob: MiddlewareFn = async (req, res) => {
     job: schedule.templateJob,
     type: "job_updated",
     actor: getReqUser(req).user_id,
-    metadata: { recurringSchedule: true, regenerated: regenerated.length },
+    metadata: { recurringSchedule: true, regenerated: regenerated.length, ...(nextTitle !== undefined ? { renamedTo: nextTitle } : {}) },
   });
 
   res.status(StatusCodes.OK).json({
     success: true,
     schedule,
     regenerated: regenerated.length,
+    renamedShifts,
   });
 };
 
