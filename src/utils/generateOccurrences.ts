@@ -7,6 +7,7 @@ import type { RecurringJob as RecurringJobType } from "../models/recurringJobMod
 import type { HydratedDocument } from "mongoose";
 import { toUtcDay, toUtcDayKey } from "./dates.js";
 import { assignmentPay } from "./workerPayRates.js";
+import { classifyScheduleCompany } from "./recurringScheduleCompany.js";
 
 function getOccurrenceDates(
   recurring: HydratedDocument<RecurringJobType>,
@@ -100,6 +101,21 @@ export async function generateOccurrences(
 
   if (dayjs.utc(generateFrom).isAfter(dayjs.utc(until), "day")) return [];
 
+  const template = await jobModel.findById(recurring.templateJob).lean();
+  if (!template) throw new Error("Template job not found for recurring schedule");
+
+  // A schedule whose company isn't its template job's company is hidden from
+  // that company's Recurring Jobs list, so jobs it creates can't be managed.
+  // Checked before the claim below so no dates are marked as done.
+  const { status } = classifyScheduleCompany(recurring.company, template.company);
+  if (status !== "ok") {
+    console.warn(
+      `generateOccurrences: skipped RecurringJob ${recurring._id} (company ${status}). ` +
+        `Run: node dist/scripts/backfillRecurringJobCompany.js --dry-run`
+    );
+    return [];
+  }
+
   // Atomically claim this window before doing any work, so a creation request
   // racing the cron tick can't both generate the same range.
   const claim = await recurringJobModel.updateOne(
@@ -107,9 +123,6 @@ export async function generateOccurrences(
     { generatedUntil: toUtcDay(until) }
   );
   if (claim.matchedCount === 0) return [];
-
-  const template = await jobModel.findById(recurring.templateJob).lean();
-  if (!template) throw new Error("Template job not found for recurring schedule");
 
   const occurrenceDates = getOccurrenceDates(recurring, generateFrom, until);
   if (!occurrenceDates.length) return [];
