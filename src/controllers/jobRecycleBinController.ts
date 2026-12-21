@@ -151,3 +151,46 @@ export const restoreJob: MiddlewareFn = async (req, res) => {
   });
   res.json({ success: true, job: restored, restoredAssignments });
 };
+
+ 
+// Only permanently remove unworked, unbilled, standalone jobs. Retain audit
+// history; recurring occurrences must retain their unique scheduling marker.
+export const permanentlyDeleteJob: MiddlewareFn = async (req, res) => {
+  const user = getReqUser(req);
+  const actor = await adminIdentity(user);
+  const filter = { ...jobScope(user.company_id, req.params.id), isDeleted: true };
+  const job = await Job.findOne(filter);
+  if (!job) throw new NotFoundError("Deleted job not found");
+  if (job.recurringJob || job.sourceQuote || job.invoice || job.status === "completed" ||
+      ["ready", "invoiced"].includes(job.billingStatus) || job.attachment || job.clientReviewedAt) {
+    throw new ConflictError("This job has linked records or history and must be retained.");
+  }
+  const now = new Date();
+  const claimed = await Job.updateOne({ ...filter, recycleStartedAt: null },
+    { $set: { recycleStartedAt: now } });
+  if (!claimed.matchedCount) throw new ConflictError("Job is being changed. Please retry.");
+  const claim = { ...filter, recycleStartedAt: now };
+  try {
+    const protectedAssignment = await JobAssignment.exists({
+      job: job._id,
+      $or: [
+        { isDeleted: { $ne: true } }, { $nor: [unstarted] },
+        { invoice: { $ne: null } }, { billingStatus: { $in: ["ready", "invoiced"] } },
+        { actualMinutes: { $gt: 0 } }, { approvedMinutes: { $gt: 0 } },
+        { missedShiftReviewStatus: { $in: ["pending", "approved"] } },
+        { "completionPhotos.0": { $exists: true } },
+      ],
+    });
+    if (protectedAssignment) throw new ConflictError("Worker attendance, billing or review history must be retained.");
+    // Standalone MongoDB: delete the job first under its claim, so a failed
+    // cleanup cannot make a partially purged job restorable.
+    const result = await Job.deleteOne(claim);
+    if (!result.deletedCount) throw new ConflictError("Job changed during deletion.");
+    await JobAssignment.deleteMany({ job: job._id, isDeleted: true, ...unstarted });
+    await logActivity({ job: job._id, jobDate: job.date, type: "job_deleted", actor: actor.user,
+      metadata: { actor, permanent: true } });
+    res.json({ success: true, message: "Job permanently deleted" });
+  } finally {
+    await Job.updateOne(claim, { $unset: { recycleStartedAt: 1 } });
+  }
+};
