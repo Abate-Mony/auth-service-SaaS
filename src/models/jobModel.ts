@@ -1,4 +1,5 @@
 import mongoose, { InferSchemaType, Schema } from "mongoose";
+import { ActorSchema } from "./shared/actorSchema.js";
 import { FileRefSchema } from "./shared/fileRefSchema.js";
 import { tidyAddress } from "../utils/addressFormat.js";
 
@@ -103,6 +104,9 @@ const JobSchema = new Schema(
             default: "medium",
         },
         isDeleted: { type: Boolean, default: false, index: true },
+        recycleStartedAt: { type: Date, select: false },
+        deletedAt: { type: Date, default: null },
+        deletedBy: { type: ActorSchema, default: null },
 
         // ── Client review ─────────────────────────────────────────────────
         // Set by the client portal once a booking is completed — see
@@ -260,7 +264,8 @@ const JobSchema = new Schema(
     { timestamps: true }
 );
 
-// Primary list/calendar query shape
+// Recycle bin, most recently deleted first
+JobSchema.index({ company: 1, isDeleted: 1, deletedAt: -1, _id: -1 }, { partialFilterExpression: { isDeleted: true } });
 JobSchema.index({ date: 1, status: 1, isDeleted: 1, isTemplate: 1 });
 
 // "Jobs created by this manager"

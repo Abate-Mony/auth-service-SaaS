@@ -202,6 +202,8 @@ const JobAssignmentSchema = new Schema(
     },
 
     isDeleted: { type: Boolean, default: false },
+    // Only assignments hidden by this specific job deletion may be restored.
+    jobDeletedAt: { type: Date, select: false },
 
     // Set once the "shift starts in about an hour" email goes out, so the
     // reminder cron never emails the same worker twice for the same shift.

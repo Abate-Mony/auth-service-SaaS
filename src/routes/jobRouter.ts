@@ -2,7 +2,6 @@
 import { Router } from "express";
 import {
   createJob,
-  deleteJob,
   deleteJobAttachment,
   duplicateJob,
   exportJobs,
@@ -11,6 +10,7 @@ import {
   updateJob,
   uploadJobAttachment,
 } from "../controllers/jobController.js";
+import { deleteJob, getDeletedJobs, restoreJob } from "../controllers/jobRecycleBinController.js";
 import { authorizePermissions } from "../middleware/authMiddleware.js";
 import upload from "../middleware/multerMiddleware.js";
 
@@ -22,10 +22,13 @@ router.route("/")
  router.route("/export").get(authorizePermissions("admin", "manager"), exportJobs);
  router.route("/duplicate-job/:id").
  post(authorizePermissions("admin","manager"),duplicateJob)
+// The admin guard also permits company owners.
+router.get("/deleted", authorizePermissions("admin"), getDeletedJobs);
+router.patch("/:id/restore", authorizePermissions("admin"), restoreJob);
 router.route("/:id")
   .get(getJob)
   .patch(updateJob)
-  .delete(deleteJob);
+  .delete(authorizePermissions("admin"), deleteJob);
 
 router.route("/:id/attachment")
   .post(authorizePermissions("admin", "manager"), upload.single("attachment"), uploadJobAttachment)
