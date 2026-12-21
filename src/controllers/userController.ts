@@ -12,6 +12,8 @@ import dayjs from "../utils/dayjsSetup.js";
 import { sanitizeUser } from "../utils/tokenUtils.js";
 import { uploadFileToCloudinary, deleteFileFromCloudinary } from "../utils/cloudinaryUpload.js";
 import { isManagementRole } from "../utils/roles.js";
+import TimeOffRequest from "../models/TimeOffRequest.js";
+import { buildWorkerOverview } from "../utils/workerOverview.js";
 export const currentUser: MiddlewareFn = async (req, res) => {
   // const { user_id } = getReqUser(req);
   const { user_id } = req.user
@@ -318,8 +320,10 @@ export const getWorkerStats: MiddlewareFn = async (req, res) => {
         startTime: string;
         endTime: string;
         minutes: number;
+        status: string;
+        isDeleted: boolean;
       } | null;
-    }>("job", "title location priority date startTime endTime minutes")
+    }>("job", "title location priority date startTime endTime minutes status isDeleted")
     .sort({ createdAt: -1 })
     .limit(2000)
     .lean();
@@ -327,10 +331,10 @@ export const getWorkerStats: MiddlewareFn = async (req, res) => {
   const now = dayjs().tz(tz);
   const weekStart = now.startOf("isoWeek");
   const monthStart = now.startOf("month");
-  // Oldest first, so index 0 is 6 weeks ago and the last entry is the
+  // Oldest first, so index 0 is 7 weeks ago and the last entry is the
   // current (possibly partial) week — reads left-to-right on a trend chart.
-  const weekBuckets = Array.from({ length: 7 }, (_, i) => {
-    const start = weekStart.subtract(6 - i, "week");
+  const weekBuckets = Array.from({ length: 8 }, (_, i) => {
+    const start = weekStart.subtract(7 - i, "week");
     return { start, end: start.add(1, "week"), minutes: 0 };
   });
 
@@ -425,8 +429,26 @@ export const getWorkerStats: MiddlewareFn = async (req, res) => {
     .select("type job createdAt metadata")
     .lean();
 
+  // Profile page header, facts row, stats and "needs your attention" —
+  // see utils/workerOverview.ts.
+  const overview = buildWorkerOverview(assignments as any, {
+    now: new Date(),
+    tz,
+    graceMinutes: company?.clockInGraceMinutes ?? 30,
+  });
+  const timeOff = await TimeOffRequest.findOne({
+    worker: id,
+    company: currentUser.company_id,
+    status: { $in: ["approved", "pending"] },
+    endDate: { $gte: toUtcDay(new Date()) },
+  })
+    .sort({ startDate: 1 })
+    .select("startDate endDate status type")
+    .lean();
+
   res.status(StatusCodes.OK).json({
     success: true,
+    overview: { ...overview, timeOff: timeOff ?? null },
     worker: {
       _id: worker._id,
       fullname: worker.fullname,
