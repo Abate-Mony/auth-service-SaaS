@@ -1351,6 +1351,8 @@ export const updateWorkerJobStatus: MiddlewareFn = async (req, res) => {
                 assignment.checkInFlagged = mode !== "off" && geo.flagged;
             }
 
+            // A simultaneous delete can hide the assignment after the initial read.
+            assignment.$where = { isDeleted: false };
             assignment.checkedInAt = effectiveNow;
             assignment.checkInSyncedOffline = syncedOffline;
             assignment.status = "in-progress";

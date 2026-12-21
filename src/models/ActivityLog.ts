@@ -6,6 +6,7 @@ export const ACTIVITY_TYPES = [
   "job_published",
   "job_cancelled",
   "job_deleted",
+  "job_restored",
   "workers_assigned",
   "worker_unassigned",
   "assignment_claimed",
