@@ -10,7 +10,7 @@ import {
   updateJob,
   uploadJobAttachment,
 } from "../controllers/jobController.js";
-import { deleteJob, getDeletedJobs, restoreJob } from "../controllers/jobRecycleBinController.js";
+import { deleteJob, getDeletedJobs, restoreJob, permanentlyDeleteJob } from "../controllers/jobRecycleBinController.js";
 import { authorizePermissions } from "../middleware/authMiddleware.js";
 import upload from "../middleware/multerMiddleware.js";
 
@@ -25,6 +25,7 @@ router.route("/")
 // The admin guard also permits company owners.
 router.get("/deleted", authorizePermissions("admin"), getDeletedJobs);
 router.patch("/:id/restore", authorizePermissions("admin"), restoreJob);
+router.delete("/:id/permanent", authorizePermissions("admin"), permanentlyDeleteJob);
 router.route("/:id")
   .get(getJob)
   .patch(updateJob)
