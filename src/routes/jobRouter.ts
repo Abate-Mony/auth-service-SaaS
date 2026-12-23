@@ -11,6 +11,7 @@ import {
   uploadJobAttachment,
 } from "../controllers/jobController.js";
 import { deleteJob, getDeletedJobs, restoreJob, permanentlyDeleteJob } from "../controllers/jobRecycleBinController.js";
+import { getPastJobsFor } from "../controllers/pastJobsController.js";
 import { authorizePermissions } from "../middleware/authMiddleware.js";
 import upload from "../middleware/multerMiddleware.js";
 
@@ -20,6 +21,8 @@ router.route("/")
   .get(getAllJobs)
   .post(createJob);
  router.route("/export").get(authorizePermissions("admin", "manager"), exportJobs);
+// New Job form: "You've done a job here before" — must come before "/:id"
+router.get("/past-for", authorizePermissions("admin", "manager"), getPastJobsFor);
  router.route("/duplicate-job/:id").
  post(authorizePermissions("admin","manager"),duplicateJob)
 // The admin guard also permits company owners.
