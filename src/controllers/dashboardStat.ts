@@ -1,3 +1,4 @@
+import { groupPendingByWorker } from "../utils/overtimeApprovals.js";
 import { StatusCodes } from "http-status-codes";
 import { getReqUser, MiddlewareFn } from "../interfaces/expresstype.js";
 import userModel from "../models/userModel.js";
@@ -85,6 +86,7 @@ export async function computeDashboardStats(companyId: unknown) {
     companySettings,
     pendingOvertimeCount,
     pendingOvertimeAssignments,
+    allPendingOvertime,
   ] = await Promise.all([
     jobModel.countDocuments({ company: companyIdStr, date: { $gte: todayStart, $lte: todayEnd } }),
 
@@ -180,6 +182,13 @@ export async function computeDashboardStats(companyId: unknown) {
       .populate("job", "title")
       .sort({ checkedOutAt: -1 })
       .limit(5),
+
+    // Every pending one, light, for the banner's per-worker line
+    // ("Sam Carter (5) · Jordan Ellis (2)") — the list above is only the top 5.
+    JobAssignment.find({ company: companyId, isDeleted: false, overtimeStatus: "pending" })
+      .populate("worker", "fullname")
+      .select("worker fullname overtimeMinutes")
+      .lean(),
   ]);
 
   // ActivityLog has no company field of its own — scoped here through the
@@ -248,6 +257,15 @@ export async function computeDashboardStats(companyId: unknown) {
     attentionNeeded: unstaffedJob ? { jobId: unstaffedJob._id, title: unstaffedJob.title } : null,
     pendingOvertime: {
       count: pendingOvertimeCount,
+      // Grouped per worker for the banner; totalMinutes across all of them.
+      byWorker: groupPendingByWorker(
+        (allPendingOvertime as any[]).map(a => ({
+          workerId: String(a.worker?._id ?? a.fullname),
+          workerName: a.worker?.fullname ?? a.fullname,
+          overtimeMinutes: a.overtimeMinutes ?? 0,
+        }))
+      ),
+      totalMinutes: (allPendingOvertime as any[]).reduce((s, a) => s + (a.overtimeMinutes ?? 0), 0),
       items: pendingOvertimeAssignments.map((a: any) => ({
         assignmentId: a._id,
         jobId: a.job?._id,

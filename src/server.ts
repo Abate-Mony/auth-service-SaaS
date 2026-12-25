@@ -59,6 +59,7 @@ import invoiceTemplateRouter from "./routes/invoiceTemplateRouter.js";
 import quoteRouter from "./routes/quoteRouter.js";
 import publicQuoteIntakeRouter from "./routes/publicQuoteIntakeRouter.js";
 import userRestrictionRouter from "./routes/userRestrictionRouter.js";
+import approvalsRouter from "./routes/approvalsRouter.js";
 import analyticsRouter from "./routes/analyticsRouter.js";
 import reportRouter from "./routes/reportRouter.js";
 import notificationRouter from "./routes/notificationRouter.js";
@@ -236,6 +237,7 @@ app.use("/api/v1/public/quote-intake", publicQuoteIntakeRouter)
 // since GET /me and POST /me/appeal must stay reachable at every access level.
 app.use("/api/v1/restrictions", userRestrictionRouter)
 app.use("/api/v1/analytics", authenticateUser, loadRestriction, enforceCompanyStatus, analyticsRouter)
+app.use("/api/v1/approvals", authenticateUser, loadRestriction, enforceCompanyStatus, approvalsRouter)
 app.use("/api/v1/reports", authenticateUser, loadRestriction, enforceCompanyStatus, reportRouter)
 app.use("/api/v1/notifications", authenticateUser, loadRestriction, enforceCompanyStatus, notificationRouter)
 app.use("/api/v1/ai", authenticateUser, loadRestriction, enforceCompanyStatus, aiRouter)
