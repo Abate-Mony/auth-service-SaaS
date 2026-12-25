@@ -11,6 +11,7 @@ import Invoice from "../models/invoiceModel.js";
 import Client from "../models/clientModel.js";
 import { TZ, toUtcDay } from "../utils/dates.js";
 import { assertFeatureEnabledForCompany } from "../utils/planLimits.js";
+import { labourCostComparison } from "../utils/labourCostComparison.js";
 import { splitAssignmentPay } from "../utils/pay.js";
 
 // ── Shared helpers ─────────────────────────────────────────────────────────
@@ -26,6 +27,7 @@ type LeanJob = {
   startTime: string;
   endTime: string;
   status: string;
+  minutes: number;
 };
 
 type LeanAssignment = {
@@ -89,14 +91,14 @@ const getJobsAndAssignments = async (companyId: string, start: Date, end: Date) 
       status: { $ne: "draft" },
       date: { $gte: start, $lte: end },
     })
-    .select("title date startTime endTime status")
+    .select("title date startTime endTime status minutes")
     .lean<LeanJob[]>();
 
   const jobIds = jobs.map(j => j._id);
   const jobById = new Map(jobs.map(j => [j._id.toString(), j]));
 
   const assignments = jobIds.length
-    ? await JobAssignment.find({ job: { $in: jobIds }, isDeleted: false })
+    ? await JobAssignment.find({ company: companyId, job: { $in: jobIds }, isDeleted: false })
         .select("job worker fullname status checkedInAt checkedOutAt breaks approvedMinutes actualMinutes overtimeMinutes overtimeStatus payRate")
         .lean<LeanAssignment[]>()
     : [];
@@ -230,9 +232,9 @@ export const getReportsPayroll: MiddlewareFn = async (req, res) => {
   const companyId = req.user.company_id.toString();
   const { start, end } = parseRange(req);
 
-  const [{ assignments }, company] = await Promise.all([
+  const [{ assignments, jobById }, company] = await Promise.all([
     getJobsAndAssignments(companyId, start, end),
-    Company.findById(companyId).select("overtimeMultiplier").lean(),
+    Company.findById(companyId).select("overtimeMultiplier currency").lean(),
   ]);
   const overtimeMultiplier = company?.overtimeMultiplier ?? 1.5;
   const completed = assignments.filter(a => a.status === "completed");
@@ -294,6 +296,11 @@ export const getReportsPayroll: MiddlewareFn = async (req, res) => {
     success: true,
     workers: workersWithEmail,
     totalPayout: Math.round(workersWithEmail.reduce((s, w) => s + w.totalPay, 0) * 100) / 100,
+    currency: company?.currency ?? "GBP",
+    labourCost: labourCostComparison(assignments.filter(a => a.status === "completed" || jobById.get(String(a.job))?.status !== "cancelled").map(a => ({
+      ...a, scheduledMinutes: jobById.get(String(a.job))?.minutes ?? 0,
+      workedMinutes: workedMinutesOf(a), payableMinutes: payableMinutesOf(a),
+    })), overtimeMultiplier),
   });
 };
 

@@ -34,6 +34,7 @@ export interface NotificationPreferenceDoc {
         time_off_requested: ChannelPreference;
         time_off_reviewed: ChannelPreference;
         shift_time_changed: ChannelPreference;
+        overtime_review_reminder: ChannelPreference;
     };
 }
 
@@ -188,6 +189,10 @@ const NotificationPreferenceSchema = new Schema<NotificationPreferenceDoc>(
                 }),
             },
 
+            overtime_review_reminder: {
+                type: ChannelPreferenceSchema,
+                default: () => ({ email: false, push: true, inApp: true }),
+            },
             shift_time_changed: {
                 type: ChannelPreferenceSchema,
                 default: () => ({

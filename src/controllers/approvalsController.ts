@@ -16,6 +16,7 @@ import JobAssignment from "../models/JobAssignment.js";
 import TimeOffRequest from "../models/TimeOffRequest.js";
 import JobChangeRequest from "../models/JobChangeRequest.js";
 import dayjs from "../utils/dayjsSetup.js";
+import { pendingOvertimeAge } from "../utils/overtimeAge.js";
 import { groupPendingByWorker, overtimeDecisionOf, overtimeStatusFilter } from "../utils/overtimeApprovals.js";
 
 const companyOf = (req: Parameters<MiddlewareFn>[0]) => new mongoose.Types.ObjectId(String(getReqUser(req).company_id));
@@ -25,7 +26,7 @@ export const getApprovalsSummary: MiddlewareFn = async (req, res) => {
   const [pendingOvertime, missedShifts, timeOff, jobChanges] = await Promise.all([
     JobAssignment.find({ company, isDeleted: false, overtimeStatus: "pending" })
       .populate<{ worker: { _id: unknown; fullname: string } | null }>("worker", "fullname")
-      .select("worker fullname overtimeMinutes")
+      .select("worker fullname overtimeMinutes checkedOutAt")
       .lean(),
     JobAssignment.countDocuments({ company, isDeleted: false, missedShiftReviewStatus: "pending" }),
     TimeOffRequest.countDocuments({ company, status: "pending" }),
@@ -46,6 +47,7 @@ export const getApprovalsSummary: MiddlewareFn = async (req, res) => {
     total: pendingOvertime.length + missedShifts + timeOff + jobChanges,
     overtime: {
       totalMinutes: byWorker.reduce((s, w) => s + w.overtimeMinutes, 0),
+      overdueCount: pendingOvertime.filter(a => pendingOvertimeAge(a.checkedOutAt).overdue).length,
       byWorker,
     },
   });
@@ -70,7 +72,7 @@ export const getOvertimeApprovals: MiddlewareFn = async (req, res) => {
   }
 
   const assignments = await JobAssignment.find(match)
-    .sort(status === "pending" ? { checkedOutAt: -1 } : { overtimeReviewedAt: -1, checkedOutAt: -1 })
+    .sort(status === "pending" ? { checkedOutAt: 1 } : { overtimeReviewedAt: -1, checkedOutAt: -1 })
     .limit(300)
     .populate<{ job: { _id: unknown; title: string; date: Date; startTime: string; endTime: string; location?: string; isDeleted?: boolean } | null }>(
       "job", "title date startTime endTime location isDeleted"
@@ -93,6 +95,8 @@ export const getOvertimeApprovals: MiddlewareFn = async (req, res) => {
       overtimeMinutes: a.overtimeMinutes ?? 0,
       payRate: a.payRate ?? 0,
       decision: overtimeDecisionOf(a),
+      ageHours: a.overtimeStatus === "pending" ? pendingOvertimeAge(a.checkedOutAt).ageHours : null,
+      overdue: a.overtimeStatus === "pending" && pendingOvertimeAge(a.checkedOutAt).overdue,
       // Approving is blocked while a break is still open (reviewAssignmentOvertime).
       hasOpenBreak: (a.breaks ?? []).some((b: any) => b.startedAt && !b.endedAt),
       reviewedBy: a.overtimeReviewedBy?.fullname ?? null,
