@@ -29,6 +29,7 @@ const COMPANY_SETTINGS_FIELDS = [
     "overtimeThresholdMinutes",
     "overtimeMultiplier",
     "weeklyHoursTarget",
+    "defaultWorkerWeeklyHours",
     "currency",
     "defaultPayRate",
 
@@ -77,7 +78,8 @@ const companySettingsSchema = z
 
         overtimeThresholdMinutes: z.number().int().min(0),
         overtimeMultiplier: z.number().min(1),
-        weeklyHoursTarget: z.number().int().min(0),
+        weeklyHoursTarget: z.number().min(0),
+        defaultWorkerWeeklyHours: z.number().min(0).max(168),
         currency: z.enum(["GBP", "USD", "EUR"]),
         defaultPayRate: z.number().min(0),
 

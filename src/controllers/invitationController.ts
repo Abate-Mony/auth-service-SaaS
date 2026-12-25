@@ -16,6 +16,7 @@ import { hashPassword } from "../utils/passwordUtils.js";
 import { createInvitationToken, hashInvitationToken, sanitizeUser } from "../utils/tokenUtils.js";
 import { sendInvitationEmail } from "../utils/mailTemplates.js";
 import { issueTokens } from "./authControler.js";
+import { isWeeklyHoursTarget } from "../utils/weeklyHoursTarget.js";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const INVITATION_ROLES: InvitationRole[] = ["worker", "manager","admin"];
@@ -59,6 +60,14 @@ const validateSiteIds = (sites: unknown): mongoose.Types.ObjectId[] | undefined 
     return sites.map((s: string) => new mongoose.Types.ObjectId(s));
 };
 
+const validateWeeklyHoursTarget = (value: unknown): number | null => {
+    if (value === undefined || value === null) return null;
+    if (!isWeeklyHoursTarget(value)) {
+        throw new BadRequestError("Weekly hours target must be between 0 and 168 hours, or null to use the company default.", "INVITATION_INVALID");
+    }
+    return value;
+};
+
 const validatePayRate = (payRate: unknown): number | undefined => {
     if (payRate === undefined) return undefined;
     if (typeof payRate !== "number" || !Number.isFinite(payRate) || payRate < 0) {
@@ -84,6 +93,7 @@ export const createInvitation: MiddlewareFn = async (req, res) => {
     const employeeId = typeof req.body.employeeId === "string" ? req.body.employeeId.trim() || undefined : undefined;
     const sites = validateSiteIds(req.body.sites);
     const payRate = validatePayRate(req.body.payRate);
+    const weeklyHoursTarget = role === "worker" ? validateWeeklyHoursTarget(req.body.weeklyHoursTarget) : null;
 
     const existingMember = await User.findOne({ email, company: companyId });
     if (existingMember) {
@@ -120,6 +130,7 @@ export const createInvitation: MiddlewareFn = async (req, res) => {
             sites,
             payRate,
             employeeId,
+            weeklyHoursTarget,
         });
     } catch (err: any) {
         // A concurrent request winning the race on the partial unique index
@@ -158,6 +169,7 @@ export const createInvitation: MiddlewareFn = async (req, res) => {
             status: invitation.status,
             expiresAt: invitation.expiresAt,
             createdAt: invitation.createdAt,
+            weeklyHoursTarget: invitation.weeklyHoursTarget ?? null,
         },
     });
 };
@@ -275,6 +287,7 @@ export const acceptInvitation: MiddlewareFn = async (req, res) => {
             role: invitation.role,
             company: invitation.company,
             createdBy: invitation.invitedBy,
+            weeklyHoursTarget: invitation.role === "worker" ? invitation.weeklyHoursTarget ?? null : null,
             phone: invitation.phone || undefined,
             // Receiving and using a link sent to this exact address is
             // itself proof of ownership — equivalent to email verification.
@@ -358,6 +371,7 @@ export const acceptExistingUserInvitation: MiddlewareFn = async (req, res) => {
 
     user.company = invitation.company;
     user.role = invitation.role;
+    user.weeklyHoursTarget = invitation.role === "worker" ? invitation.weeklyHoursTarget ?? null : null;
     if (invitation.phone && !user.phone) user.phone = invitation.phone;
     await user.save();
 
@@ -427,7 +441,7 @@ export const getInvitation: MiddlewareFn = async (req, res) => {
     res.status(StatusCodes.OK).json({ success: true, invitation });
 };
 
-const UPDATE_INVITATION_ALLOWED_FIELDS = ["fullname", "phone", "role", "sites", "payRate", "employeeId"] as const;
+const UPDATE_INVITATION_ALLOWED_FIELDS = ["fullname", "phone", "role", "sites", "payRate", "employeeId", "weeklyHoursTarget"] as const;
 
 export const updateInvitation: MiddlewareFn = async (req, res) => {
     const invitation = await Invitation.findOne({ _id: req.params.id, company: req.user.company_id });
@@ -455,8 +469,11 @@ export const updateInvitation: MiddlewareFn = async (req, res) => {
             invitation.phone = typeof req.body.phone === "string" ? req.body.phone.trim() : undefined;
         } else if (key === "employeeId") {
             invitation.employeeId = typeof req.body.employeeId === "string" ? req.body.employeeId.trim() : undefined;
+        } else if (key === "weeklyHoursTarget") {
+            invitation.weeklyHoursTarget = invitation.role === "worker" ? validateWeeklyHoursTarget(req.body.weeklyHoursTarget) : null;
         }
     }
+    if (invitation.role !== "worker") invitation.weeklyHoursTarget = null;
 
     await invitation.save();
     res.status(StatusCodes.OK).json({ success: true, msg: "Invitation updated.", invitation });

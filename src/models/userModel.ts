@@ -118,6 +118,10 @@ const UserSchema = new Schema(
       default: false,
     },
 
+    // Manager-controlled scheduling target. null inherits the company default.
+    // Zero explicitly means no target, not a full-time contract or pay rule.
+    weeklyHoursTarget: { type: Number, min: 0, max: 168, default: null },
+
     lastLogin: Date,
 
     // One entry per logged-in device/session — replaces the old single-slot

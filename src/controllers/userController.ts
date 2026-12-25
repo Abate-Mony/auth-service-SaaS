@@ -14,6 +14,7 @@ import { uploadFileToCloudinary, deleteFileFromCloudinary } from "../utils/cloud
 import { isManagementRole } from "../utils/roles.js";
 import TimeOffRequest from "../models/TimeOffRequest.js";
 import { buildWorkerOverview } from "../utils/workerOverview.js";
+import { effectiveWeeklyHoursTarget } from "../utils/weeklyHoursTarget.js";
 export const currentUser: MiddlewareFn = async (req, res) => {
   // const { user_id } = getReqUser(req);
   const { user_id } = req.user
@@ -298,7 +299,7 @@ export const getWorkerStats: MiddlewareFn = async (req, res) => {
   if (!worker) throw new NotFoundError("Worker not found");
 
   const company = await Company.findById(currentUser.company_id)
-    .select("clockInGraceMinutes timezone")
+    .select("clockInGraceMinutes timezone defaultWorkerWeeklyHours")
     .lean();
   const tz = company?.timezone ?? TZ;
   const graceMs = (company?.clockInGraceMinutes ?? 30) * 60_000;
@@ -460,6 +461,9 @@ export const getWorkerStats: MiddlewareFn = async (req, res) => {
       profilePhoto: worker.profilePhoto ?? null,
       deletionRequestedAt: worker.deletionRequestedAt ?? null,
       autoAcceptAssignments: !!worker.autoAcceptAssignments,
+      weeklyHoursTarget: worker.weeklyHoursTarget ?? null,
+      effectiveWeeklyHoursTarget: effectiveWeeklyHoursTarget(worker.weeklyHoursTarget, company?.defaultWorkerWeeklyHours),
+      defaultWorkerWeeklyHours: effectiveWeeklyHoursTarget(null, company?.defaultWorkerWeeklyHours),
     },
     stats: {
       hoursThisWeek: round1(minutesThisWeek / 60),
