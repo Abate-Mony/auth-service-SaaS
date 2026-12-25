@@ -19,7 +19,7 @@ const router = Router();
 
 router.route("/")
   .get(getAllJobs)
-  .post(createJob);
+  .post(authorizePermissions("admin", "manager"), createJob);
  router.route("/export").get(authorizePermissions("admin", "manager"), exportJobs);
 // New Job form: "You've done a job here before" — must come before "/:id"
 router.get("/past-for", authorizePermissions("admin", "manager"), getPastJobsFor);
@@ -29,9 +29,14 @@ router.get("/past-for", authorizePermissions("admin", "manager"), getPastJobsFor
 router.get("/deleted", authorizePermissions("admin"), getDeletedJobs);
 router.patch("/:id/restore", authorizePermissions("admin"), restoreJob);
 router.delete("/:id/permanent", authorizePermissions("admin"), permanentlyDeleteJob);
+// Append-only: do not let an outdated worker list remove other assignments.
+router.patch("/:id/assign-workers", authorizePermissions("admin", "manager"), (req, res, next) => {
+  req.body = { workers: req.body?.workers, appendWorkers: true, automaticAllocation: req.body?.automaticAllocation === true };
+  return updateJob(req, res, next);
+});
 router.route("/:id")
   .get(getJob)
-  .patch(updateJob)
+  .patch(authorizePermissions("admin", "manager"), updateJob)
   .delete(authorizePermissions("admin"), deleteJob);
 
 router.route("/:id/attachment")

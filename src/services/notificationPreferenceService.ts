@@ -93,6 +93,12 @@ export const DEFAULT_EVENT_PREFERENCES: Record<
       inApp: true,
     },
 
+    overtime_review_reminder: {
+      email: false,
+      push: true,
+      inApp: true,
+    },
+
     overtime_reviewed: {
       email: true,
       push: true,
