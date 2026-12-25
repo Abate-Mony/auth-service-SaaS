@@ -34,6 +34,7 @@ export interface ICompany {
   overtimeThresholdMinutes?: number;
   overtimeMultiplier?: number;
   weeklyHoursTarget?: number;
+  defaultWorkerWeeklyHours?: number;
   currency?: "GBP" | "USD" | "EUR";
   defaultPayRate?: number;
 

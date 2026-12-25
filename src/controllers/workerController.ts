@@ -19,6 +19,7 @@ import { sendExpoPushToUser } from "../utils/expoPush.js";
 import { Expo } from "expo-server-sdk";
 import { shouldNotify } from "../services/notificationPreferenceService.js";
 import { sanitizeUser } from "../utils/tokenUtils.js";
+import { effectiveWeeklyHoursTarget, isWeeklyHoursTarget } from "../utils/weeklyHoursTarget.js";
 import { buildRestrictionResponse } from "../middleware/restrictionMiddleware.js";
 import { RestrictableAction } from "../models/userRestrictionModel.js";
 import { maybeCompleteJob } from "../utils/maybeCompleteJob.js";
@@ -45,6 +46,10 @@ const RESTRICTION_ACTION_FOR_STATUS: Partial<Record<string, RestrictableAction>>
 
 export const createWorker: MiddlewareFn = async (req, res) => {
     const { fullname, email, password, role } = req.body;
+    const weeklyHoursTarget = role === "worker" ? req.body.weeklyHoursTarget ?? null : null;
+    if (weeklyHoursTarget !== null && !isWeeklyHoursTarget(weeklyHoursTarget)) {
+        throw new BadRequestError("Weekly hours target must be between 0 and 168 hours, or null to use the company default.");
+    }
     const currentUser = req.user;
     const User = await userModel.findOne({ _id: req.user.user_id })
     if (!User) throw new BadRequestError("could not find user but this is impossible ")
@@ -72,6 +77,7 @@ export const createWorker: MiddlewareFn = async (req, res) => {
         email: email.toLowerCase(),
         password: hashedPassword,
         role: role,
+        weeklyHoursTarget,
         createdBy: currentUser.user_id,
         company: User?.company
     });
@@ -79,6 +85,28 @@ export const createWorker: MiddlewareFn = async (req, res) => {
     res.status(StatusCodes.CREATED).json({
         message: "Worker created successfully.",
         worker: sanitizeUser(worker),
+    });
+};
+
+// Only managers/administrators may change a worker's scheduling target.
+export const setWorkerWeeklyHoursTarget: MiddlewareFn = async (req, res) => {
+    const { id } = req.params;
+    const { weeklyHoursTarget } = req.body ?? {};
+    if (weeklyHoursTarget !== null && !isWeeklyHoursTarget(weeklyHoursTarget)) {
+        throw new BadRequestError("Weekly hours target must be between 0 and 168 hours, or null to use the company default.");
+    }
+    if (typeof id !== "string" || !mongoose.Types.ObjectId.isValid(id)) throw new NotFoundError("Worker not found.");
+    const worker = await userModel.findOneAndUpdate(
+        { _id: id, company: req.user.company_id, role: "worker" },
+        { $set: { weeklyHoursTarget } },
+        { new: true, runValidators: true }
+    ).select("weeklyHoursTarget").lean();
+    if (!worker) throw new NotFoundError("Worker not found.");
+    const company = await Company.findById(req.user.company_id).select("defaultWorkerWeeklyHours").lean();
+    res.status(StatusCodes.OK).json({
+        success: true,
+        weeklyHoursTarget: worker.weeklyHoursTarget ?? null,
+        effectiveWeeklyHoursTarget: effectiveWeeklyHoursTarget(worker.weeklyHoursTarget, company?.defaultWorkerWeeklyHours),
     });
 };
 
@@ -300,7 +328,7 @@ export const getWorkerDashboardStats: MiddlewareFn = async (req, res) => {
     const monthStart = dayjs().startOf("month").toDate();
     const monthEnd = dayjs().endOf("month").toDate();
 
-    const [[result], company] = await Promise.all([
+    const [[result], company, worker] = await Promise.all([
         JobAssignment.aggregate([
             {
                 $match: {
@@ -357,7 +385,8 @@ export const getWorkerDashboardStats: MiddlewareFn = async (req, res) => {
                 },
             },
         ]),
-        Company.findById(req.user.company_id).select("overtimeMultiplier").lean(),
+        Company.findById(req.user.company_id).select("overtimeMultiplier defaultWorkerWeeklyHours").lean(),
+        userModel.findOne({ _id: workerId, company: req.user.company_id }).select("weeklyHoursTarget").lean(),
     ]);
 
     const overtimeMultiplier = company?.overtimeMultiplier ?? 1.5;
@@ -406,6 +435,7 @@ export const getWorkerDashboardStats: MiddlewareFn = async (req, res) => {
         success: true,
 
         jobStats,
+        weeklyHoursTarget: effectiveWeeklyHoursTarget(worker?.weeklyHoursTarget, company?.defaultWorkerWeeklyHours),
 
         monthly: {
             earnings: Number(totalEarnings.toFixed(2)),

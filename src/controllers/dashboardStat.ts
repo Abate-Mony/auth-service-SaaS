@@ -6,6 +6,7 @@ import jobModel from "../models/jobModel.js";
 import JobAssignment from "../models/JobAssignment.js";
 import ActivityLog from "../models/ActivityLog.js";
 import Company from "../models/company.js";
+import { companyWeeklyHoursTarget } from "../utils/weeklyHoursTarget.js";
 
 function startOfDay(d: Date) {
   const x = new Date(d);
@@ -84,6 +85,7 @@ export async function computeDashboardStats(companyId: unknown) {
     recentActivityJobs,
     unstaffedJob,
     companySettings,
+    targetWorkers,
     pendingOvertimeCount,
     pendingOvertimeAssignments,
     allPendingOvertime,
@@ -111,6 +113,7 @@ export async function computeDashboardStats(companyId: unknown) {
       company: companyId,
       checkedInAt: { $gte: weekStart, $ne: null },
       checkedOutAt: { $ne: null },
+      isDeleted: { $ne: true },
     })
       .select("checkedInAt checkedOutAt breaks")
       .lean(),
@@ -161,7 +164,8 @@ export async function computeDashboardStats(companyId: unknown) {
         return assignedCount === 0 ? job : null;
       }),
 
-    Company.findById(companyId).select("weeklyHoursTarget").lean(),
+    Company.findById(companyId).select("weeklyHoursTarget defaultWorkerWeeklyHours").lean(),
+    userModel.find({ role: "worker", company: companyId, isActive: { $ne: false } }).select("weeklyHoursTarget -_id").lean(),
 
     // Company-wide overtime review queue — every worker who clocked out past
     // the review threshold, regardless of which job they were on or whether
@@ -236,9 +240,8 @@ export async function computeDashboardStats(companyId: unknown) {
       },
       hoursThisWeek: {
         total: Math.round(hoursThisWeekMinutes / 60),
-        // weeklyHoursTarget is a company-wide setting; falls back to the old
-        // "80 hours per worker" guess when a company hasn't configured one.
-        target: companySettings?.weeklyHoursTarget || totalWorkersCount * 80,
+        target: companyWeeklyHoursTarget(targetWorkers, companySettings?.defaultWorkerWeeklyHours, companySettings?.weeklyHoursTarget),
+        targetSource: (companySettings?.weeklyHoursTarget ?? 0) > 0 ? "company_override" : "worker_targets",
       },
       jobsCompleted: {
         thisMonth: jobsCompletedThisMonth,

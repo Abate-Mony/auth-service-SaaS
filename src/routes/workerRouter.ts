@@ -1,6 +1,6 @@
 // @ts-ignore
 import express from "express";
-import { acceptRecurringSeries, claimOpenShift, createWorker, declineRecurringSeries, endWorkerBreak, getActiveJob, getJob, getMyClaims, getMyContacts, getMyEarnings, getMyJobs, getMyLocations, getMyOvertime, getMyRoute, getMyTeam, getMyTotalHours, getOpenShifts, getRecurringAssignmentGroups, getWorkerDashboardStats, manuallyAdjustAssignment, markAssignmentNoShow, requestAccountDeletion, requestMissedShiftReview, resolveAssignmentBreak, reviewAssignmentOvertime, reviewMissedShiftRequest, reviewOpenShiftClaim, saveExpoPushToken, savePushSubscription, setWorkerAutoAccept, startWorkerBreak, toggleJobChecklistItem, updateAssignmentNote, updateAssignmentPayRate, updateWorkerJobStatus, uploadAssignmentPhoto, withdrawMissedShiftRequest, withdrawOpenShiftClaim, offerShiftGiveaway, cancelShiftGiveaway, takeShiftGiveaway } from "../controllers/workerController.js"
+import { acceptRecurringSeries, claimOpenShift, createWorker, declineRecurringSeries, endWorkerBreak, getActiveJob, getJob, getMyClaims, getMyContacts, getMyEarnings, getMyJobs, getMyLocations, getMyOvertime, getMyRoute, getMyTeam, getMyTotalHours, getOpenShifts, getRecurringAssignmentGroups, getWorkerDashboardStats, manuallyAdjustAssignment, markAssignmentNoShow, requestAccountDeletion, requestMissedShiftReview, resolveAssignmentBreak, reviewAssignmentOvertime, reviewMissedShiftRequest, reviewOpenShiftClaim, saveExpoPushToken, savePushSubscription, setWorkerAutoAccept, setWorkerWeeklyHoursTarget, startWorkerBreak, toggleJobChecklistItem, updateAssignmentNote, updateAssignmentPayRate, updateWorkerJobStatus, uploadAssignmentPhoto, withdrawMissedShiftRequest, withdrawOpenShiftClaim, offerShiftGiveaway, cancelShiftGiveaway, takeShiftGiveaway } from "../controllers/workerController.js"
 import { authorizePermissions }
     from "../middleware/authMiddleware.js";
 import { requireNotRestricted } from "../middleware/restrictionMiddleware.js";
@@ -11,6 +11,7 @@ router
     post(authorizePermissions("admin", "manager"), createWorker)
     .get(authorizePermissions("worker"), getMyJobs)
 router.route("/:id/auto-accept").patch(authorizePermissions("admin", "manager"), setWorkerAutoAccept);
+router.route("/:id/weekly-hours-target").patch(authorizePermissions("admin", "manager"), setWorkerWeeklyHoursTarget);
 router.route("/me/hours").get(authorizePermissions("worker"), getMyTotalHours);
 router.route("/me/earnings").get(authorizePermissions("worker"), getMyEarnings);
 router.route("/me/overtime").get(authorizePermissions("worker"), getMyOvertime);

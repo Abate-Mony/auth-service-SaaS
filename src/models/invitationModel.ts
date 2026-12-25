@@ -22,6 +22,7 @@ export interface InvitationDoc {
   // with no `ref`/cross-collection validation until one does.
   sites?: mongoose.Types.ObjectId[];
   payRate?: number;
+  weeklyHoursTarget?: number | null;
   employeeId?: string;
   createdAt: Date;
   updatedAt: Date;
@@ -52,6 +53,7 @@ const InvitationSchema = new Schema<InvitationDoc>(
 
     sites: [{ type: Schema.Types.ObjectId }],
     payRate: { type: Number, min: 0 },
+    weeklyHoursTarget: { type: Number, min: 0, max: 168, default: null },
     employeeId: { type: String, trim: true },
   },
   { timestamps: true }

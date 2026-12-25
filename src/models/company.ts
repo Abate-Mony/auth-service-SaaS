@@ -164,7 +164,9 @@ const CompanySchema = new Schema(
     // ── Pay ─────────────────────────────────────────────────────────────
     overtimeThresholdMinutes: { type: Number, default: 480 },
     overtimeMultiplier: { type: Number, default: 1.5 },
+    // Optional company-wide override; 0 derives the total from active workers.
     weeklyHoursTarget: { type: Number, default: 0 },
+    defaultWorkerWeeklyHours: { type: Number, min: 0, max: 168, default: 40 },
     currency: { type: String, enum: ["GBP", "USD", "EUR"], default: "GBP" },
     defaultPayRate: { type: Number, default: 0 },
 
