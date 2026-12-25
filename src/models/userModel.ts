@@ -121,6 +121,10 @@ const UserSchema = new Schema(
     // Manager-controlled scheduling target. null inherits the company default.
     // Zero explicitly means no target, not a full-time contract or pay rule.
     weeklyHoursTarget: { type: Number, min: 0, max: 168, default: null },
+    // Who last set the target and when, shown on the worker profile. The
+    // activity log is job-scoped, so worker-level settings keep their own trail.
+    weeklyHoursTargetUpdatedAt: { type: Date, default: null },
+    weeklyHoursTargetUpdatedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
 
     lastLogin: Date,
 

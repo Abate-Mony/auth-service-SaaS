@@ -288,6 +288,10 @@ export const acceptInvitation: MiddlewareFn = async (req, res) => {
             company: invitation.company,
             createdBy: invitation.invitedBy,
             weeklyHoursTarget: invitation.role === "worker" ? invitation.weeklyHoursTarget ?? null : null,
+            ...(invitation.role === "worker" && invitation.weeklyHoursTarget != null && {
+                weeklyHoursTargetUpdatedAt: new Date(),
+                weeklyHoursTargetUpdatedBy: invitation.invitedBy,
+            }),
             phone: invitation.phone || undefined,
             // Receiving and using a link sent to this exact address is
             // itself proof of ownership — equivalent to email verification.
@@ -372,6 +376,9 @@ export const acceptExistingUserInvitation: MiddlewareFn = async (req, res) => {
     user.company = invitation.company;
     user.role = invitation.role;
     user.weeklyHoursTarget = invitation.role === "worker" ? invitation.weeklyHoursTarget ?? null : null;
+    // A target set on the invitation was chosen by whoever sent it.
+    user.weeklyHoursTargetUpdatedAt = user.weeklyHoursTarget != null ? new Date() : null;
+    user.weeklyHoursTargetUpdatedBy = user.weeklyHoursTarget != null ? invitation.invitedBy : null;
     if (invitation.phone && !user.phone) user.phone = invitation.phone;
     await user.save();
 

@@ -298,9 +298,14 @@ export const getWorkerStats: MiddlewareFn = async (req, res) => {
   const worker = await userModel.findOne({ _id: id, company: currentUser.company_id }).lean();
   if (!worker) throw new NotFoundError("Worker not found");
 
-  const company = await Company.findById(currentUser.company_id)
-    .select("clockInGraceMinutes timezone defaultWorkerWeeklyHours")
-    .lean();
+  const [company, targetChangedBy] = await Promise.all([
+    Company.findById(currentUser.company_id)
+      .select("clockInGraceMinutes timezone defaultWorkerWeeklyHours")
+      .lean(),
+    worker.weeklyHoursTargetUpdatedBy
+      ? userModel.findById(worker.weeklyHoursTargetUpdatedBy).select("fullname").lean()
+      : null,
+  ]);
   const tz = company?.timezone ?? TZ;
   const graceMs = (company?.clockInGraceMinutes ?? 30) * 60_000;
 
@@ -463,6 +468,8 @@ export const getWorkerStats: MiddlewareFn = async (req, res) => {
       autoAcceptAssignments: !!worker.autoAcceptAssignments,
       weeklyHoursTarget: worker.weeklyHoursTarget ?? null,
       effectiveWeeklyHoursTarget: effectiveWeeklyHoursTarget(worker.weeklyHoursTarget, company?.defaultWorkerWeeklyHours),
+      weeklyHoursTargetUpdatedAt: worker.weeklyHoursTargetUpdatedAt ?? null,
+      weeklyHoursTargetUpdatedBy: targetChangedBy ? { _id: targetChangedBy._id, fullname: targetChangedBy.fullname } : null,
       defaultWorkerWeeklyHours: effectiveWeeklyHoursTarget(null, company?.defaultWorkerWeeklyHours),
     },
     stats: {

@@ -78,6 +78,7 @@ export const createWorker: MiddlewareFn = async (req, res) => {
         password: hashedPassword,
         role: role,
         weeklyHoursTarget,
+        ...(weeklyHoursTarget !== null && { weeklyHoursTargetUpdatedAt: new Date(), weeklyHoursTargetUpdatedBy: currentUser.user_id }),
         createdBy: currentUser.user_id,
         company: User?.company
     });
@@ -96,17 +97,26 @@ export const setWorkerWeeklyHoursTarget: MiddlewareFn = async (req, res) => {
         throw new BadRequestError("Weekly hours target must be between 0 and 168 hours, or null to use the company default.");
     }
     if (typeof id !== "string" || !mongoose.Types.ObjectId.isValid(id)) throw new NotFoundError("Worker not found.");
-    const worker = await userModel.findOneAndUpdate(
+    const existing = await userModel
+        .findOne({ _id: id, company: req.user.company_id, role: "worker" })
+        .select("weeklyHoursTarget weeklyHoursTargetUpdatedAt weeklyHoursTargetUpdatedBy")
+        .lean();
+    if (!existing) throw new NotFoundError("Worker not found.");
+
+    // Saving the same value again shouldn't rewrite who changed it last.
+    const unchanged = (existing.weeklyHoursTarget ?? null) === weeklyHoursTarget;
+    const worker = unchanged ? existing : await userModel.findOneAndUpdate(
         { _id: id, company: req.user.company_id, role: "worker" },
-        { $set: { weeklyHoursTarget } },
+        { $set: { weeklyHoursTarget, weeklyHoursTargetUpdatedAt: new Date(), weeklyHoursTargetUpdatedBy: req.user.user_id } },
         { new: true, runValidators: true }
-    ).select("weeklyHoursTarget").lean();
+    ).select("weeklyHoursTarget weeklyHoursTargetUpdatedAt weeklyHoursTargetUpdatedBy").lean();
     if (!worker) throw new NotFoundError("Worker not found.");
     const company = await Company.findById(req.user.company_id).select("defaultWorkerWeeklyHours").lean();
     res.status(StatusCodes.OK).json({
         success: true,
         weeklyHoursTarget: worker.weeklyHoursTarget ?? null,
         effectiveWeeklyHoursTarget: effectiveWeeklyHoursTarget(worker.weeklyHoursTarget, company?.defaultWorkerWeeklyHours),
+        weeklyHoursTargetUpdatedAt: worker.weeklyHoursTargetUpdatedAt ?? null,
     });
 };
 
