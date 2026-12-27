@@ -19,6 +19,7 @@ import { sendExpoPushToUser } from "../utils/expoPush.js";
 import { Expo } from "expo-server-sdk";
 import { shouldNotify } from "../services/notificationPreferenceService.js";
 import { sanitizeUser } from "../utils/tokenUtils.js";
+import { resolveMissedShiftOnManualAdjust } from "../utils/missedShiftResolution.js";
 import { effectiveWeeklyHoursTarget, isWeeklyHoursTarget } from "../utils/weeklyHoursTarget.js";
 import { buildRestrictionResponse } from "../middleware/restrictionMiddleware.js";
 import { RestrictableAction } from "../models/userRestrictionModel.js";
@@ -469,7 +470,8 @@ export const getJob: MiddlewareFn = async (req, res) => {
     const [job, jobAssignment] = await Promise.all([
         jobModel.findOne({ _id: id, isDeleted: false }),
         JobAssignment.findOne({ job: id, worker: req.user.user_id, isDeleted: false })
-            .populate("missedShiftReviewedBy", "fullname"),
+            .populate("missedShiftReviewedBy", "fullname")
+            .populate("adjustedBy", "fullname"),
     ]);
     if (!job) {
         throw new BadRequestError("Job not found.");
@@ -1949,6 +1951,22 @@ export const manuallyAdjustAssignment: MiddlewareFn = async (req, res) => {
     assignment.adjustedAt = new Date();
     assignment.adjustmentReason = reason.trim();
 
+    // Recording hours on a missed shift is the review — close it so the
+    // worker stops seeing "Request review" and it leaves the Approvals queue.
+    const missedBefore = assignment.missedShiftReviewStatus ?? "none";
+    const missedResolution = resolveMissedShiftOnManualAdjust(assignment, {
+        actor: String(req.user.user_id),
+        reason: assignment.adjustmentReason,
+        startTime: dayjs(checkedInAt).tz(tz).format("HH:mm"),
+        endTime: dayjs(checkedOutAt).tz(tz).format("HH:mm"),
+    });
+    if (missedResolution) {
+        assignment.set({
+            ...missedResolution,
+            missedShiftReviewedBy: new mongoose.Types.ObjectId(missedResolution.missedShiftReviewedBy),
+        });
+    }
+
     await assignment.save();
 
     await logActivity({
@@ -1961,6 +1979,7 @@ export const manuallyAdjustAssignment: MiddlewareFn = async (req, res) => {
         changes: [
             { field: "status", from: before.status, to: assignment.status },
             { field: "approvedMinutes", from: before.approvedMinutes, to: assignment.approvedMinutes },
+            ...(missedResolution ? [{ field: "missedShiftReviewStatus", from: missedBefore, to: "approved" }] : []),
         ],
         metadata: { hoursWorked, reason: assignment.adjustmentReason },
     });
