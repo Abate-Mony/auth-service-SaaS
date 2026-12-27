@@ -301,6 +301,7 @@ const start = async (): Promise<void> => {
     // as noisy/expensive as the every-minute jobs above.
     cron.schedule("0 * * * *", () => {
       runCronJob("sendStaleQuoteRequestReminders", "schedule");
+      runCronJob("sendOvertimeReviewReminders", "schedule");
     });
     // 6am UTC, ahead of the payment-reminder run — drafts are ready for a
     // manager to review before the working day starts.

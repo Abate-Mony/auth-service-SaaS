@@ -116,6 +116,8 @@ const JobAssignmentSchema = new Schema(
     clockOutNote: { type: String, default: "", trim: true },
     overtimeReviewedBy: { type: Schema.Types.ObjectId, ref: "User" },
     overtimeReviewedAt: Date,
+    // Claimed once by the hourly manager reminder; approvals never expire.
+    overtimeReminderSentAt: { type: Date, default: null },
 
     // ── Missed shift review ─────────────────────────────────────────────
     // For the opposite case from the block above: a worker who never
@@ -241,6 +243,8 @@ JobAssignmentSchema.virtual("workedMinutes").get(function (this: any) {
   );
   return Math.max(0, gross - breakMins);
 });
+JobAssignmentSchema.index({ overtimeStatus: 1, overtimeReminderSentAt: 1, checkedOutAt: 1 });
+
 export type JobAssignment = InferSchemaType<
   typeof JobAssignmentSchema
 >;

@@ -182,6 +182,7 @@ export async function closeAssignmentAutomatically(
         overtimeMinutes,
         approvedMinutes,
         overtimeStatus: "pending",
+        overtimeReminderSentAt: null,
         clockOutReason: "auto_closed",
       },
     },

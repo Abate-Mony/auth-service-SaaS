@@ -1,6 +1,7 @@
 import { StatusCodes } from "http-status-codes";
 import mongoose from "mongoose";
 import { BadRequestError, NotFoundError } from "../errors/customErrors.js";
+import { getWorkforcePlanning } from "../services/workforcePlanning.service.js";
 import { assignmentPay, parseCustomPayRates } from "../utils/workerPayRates.js";
 import { describeDays, parseSchedule } from "../utils/multiDaySchedule.js";
 import { randomUUID } from "node:crypto";
@@ -509,7 +510,7 @@ export const createJob: MiddlewareFn = async (req, res): Promise<void> => {
     }
 
     const realWorkers = workerEmails.length
-        ? await userModel.find({ email: { $in: workerEmails }, isActive: true })
+        ? await userModel.find({ email: { $in: workerEmails }, company: companyId, role: "worker", isActive: true })
         : [];
 
     const foundEmails = new Set(realWorkers.map(u => u.email));
@@ -1519,7 +1520,7 @@ const ASSIGNMENT_REVIVE_RESET = {
     checkInLocation: null, checkOutLocation: null, breaks: [], autoCompleted: false,
     autoCloseLeaseAt: null, autoCloseLeaseId: null, pendingApproval: false,
     giveawayOfferedAt: null, giveawayNote: "", giveawayTakenBy: null, giveawayFrom: null,
-    actualMinutes: null, approvedMinutes: null, overtimeMinutes: 0, overtimeStatus: "none",
+    actualMinutes: null, approvedMinutes: null, overtimeMinutes: 0, overtimeStatus: "none", overtimeReminderSentAt: null,
     clockOutReason: null, clockOutNote: "", overtimeReviewedBy: null, overtimeReviewedAt: null,
     missedShiftDetectedAt: null, missedShiftReviewDeadline: null, missedShiftReviewStatus: "none",
     missedShiftRequestedStartTime: null, missedShiftRequestedEndTime: null, missedShiftReason: null,
@@ -1533,6 +1534,7 @@ const ASSIGNMENT_REVIVE_RESET = {
 } as const;
 
 export const updateJob: MiddlewareFn = async (req, res) => {
+    const appendOnly = req.body?.appendWorkers === true;
     const currentUserId = getReqUser(req).user_id;
     const companyId = getReqUser(req).company_id;
 
@@ -1707,13 +1709,25 @@ export const updateJob: MiddlewareFn = async (req, res) => {
             }
 
             const selectedUsers = workerEmails.length
-                ? await userModel.find({ email: { $in: workerEmails }, isActive: true })
+                ? await userModel.find({ email: { $in: workerEmails }, company: companyId, role: "worker", isActive: true })
                 : [];
 
             const foundEmails = new Set(selectedUsers.map(u => u.email));
             const missingEmails = workerEmails.filter(e => !foundEmails.has(e));
             if (missingEmails.length) {
                 throw new BadRequestError(`No active account found for: ${missingEmails.join(", ")}`);
+            }
+
+            if (appendOnly && req.body.automaticAllocation === true) {
+                const plan = await getWorkforcePlanning(String(companyId), undefined, {
+                    jobId: String(job._id), date: job.date, startTime: job.startTime, endTime: job.endTime, minutes: job.minutes,
+                    site: job.site ? String(job.site) : null, payRate: job.payRate ?? 0, requiredWorkers: job.requiredWorkers ?? 1,
+                    allocatable: ["draft", "published"].includes(job.status) && job.billingStatus !== "invoiced",
+                });
+                const suggested = new Set(plan.suggestedWorkerIds);
+                if (!selectedUsers.length || selectedUsers.length > plan.openSlots || selectedUsers.some(u => !suggested.has(String(u._id)))) {
+                    throw new BadRequestError("The recommended workers or open slots have changed. Refresh the recommendations and try again.");
+                }
             }
 
             const customPayRates = parseCustomPayRates(workers);
@@ -1737,7 +1751,7 @@ export const updateJob: MiddlewareFn = async (req, res) => {
             const liveAssignments = currentAssignments.filter(isLive);
             const liveWorkerIds = liveAssignments.map(a => a.worker.toString());
 
-            const assignmentsToRemove = liveAssignments.filter(
+            const assignmentsToRemove = appendOnly ? [] : liveAssignments.filter(
                 a => !selectedWorkerIds.includes(a.worker.toString())
             );
             // Selected workers not currently live on this job — some have no
@@ -1826,7 +1840,7 @@ export const updateJob: MiddlewareFn = async (req, res) => {
         const newDefaultPay = Number(req.body.payRate ?? job.payRate ?? 0);
         const notStarted = { job: job._id, isDeleted: false, status: { $in: ["pending", "accepted"] as ("pending" | "accepted")[] } };
 
-        if (payEditable && customRateByWorkerId) {
+        if (payEditable && customRateByWorkerId && !appendOnly) {
             // Full roster sent: the payload is the source of truth for who
             // has a custom rate — anyone without one goes back to the default.
             const stayed = await JobAssignment.find(notStarted).select("worker payRate payRateIsCustom").lean();

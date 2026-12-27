@@ -1518,6 +1518,7 @@ export const updateWorkerJobStatus: MiddlewareFn = async (req, res) => {
                 ? Math.max(0, workedMinutes - overtimeMinutes)
                 : workedMinutes;
             assignment.overtimeStatus = requiresReview ? "pending" : "none";
+            assignment.overtimeReminderSentAt = null;
             if (clockOutReason) assignment.clockOutReason = clockOutReason as any;
             if (clockOutNote) assignment.clockOutNote = clockOutNote;
 

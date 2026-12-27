@@ -10,6 +10,7 @@ import { autoCloseAbandonedShifts } from "./autoCloseAbandonedShifts.js";
 import { markMissedShifts } from "./markMissedShifts.js";
 import { sendLateClockInAlerts } from "./sendLateClockInAlerts.js";
 import { sendOverduePaymentReminders } from "./sendPaymentReminders.js";
+import { sendOvertimeReviewReminders } from "./sendOvertimeReviewReminders.js";
 import { sendStaleQuoteRequestReminders } from "./sendStaleQuoteRequestReminders.js";
 import { expireTrials } from "./expireTrials.js";
 import { checkPendingEmailDomains } from "./checkPendingEmailDomains.js";
@@ -45,6 +46,7 @@ CRON_JOBS: CronJobDefinition[] = [
   { name: "sendLateClockInAlerts", label: "Alert managers when nobody has clocked in", schedule: "Every minute", fn: sendLateClockInAlerts },
   { name: "markMissedShifts", label: "Mark missed shifts", schedule: "Every minute", fn: markMissedShifts },
   { name: "sendOverduePaymentReminders", label: "Send overdue payment reminders", schedule: "Daily at 08:00 UTC", fn: sendOverduePaymentReminders },
+  { name: "sendOvertimeReviewReminders", label: "Remind managers of pending overtime", schedule: "Hourly", fn: sendOvertimeReviewReminders },
   { name: "sendStaleQuoteRequestReminders", label: "Send stale quote request reminders", schedule: "Hourly", fn: sendStaleQuoteRequestReminders },
   { name: "generateRecurringInvoices", label: "Generate recurring invoices", schedule: "Daily at 06:00 UTC", fn: generateRecurringInvoices },
   { name: "expireTrials", label: "Expire trials", schedule: "Daily at 02:00 UTC", fn: expireTrials },

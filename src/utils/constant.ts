@@ -216,6 +216,7 @@ export const EMAIL_WORTHY_EVENTS = new Set<JobStatusNotificationType>([
       // workerController.ts) — worker-facing. Without this, the worker had
       // no way to find out their overtime was reviewed at all.
       "overtime_reviewed",
+      "overtime_review_reminder",
 
       "shift_time_changed",
 
