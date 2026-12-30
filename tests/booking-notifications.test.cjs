@@ -36,7 +36,7 @@ function harness() {
   };
   const Notification = {
     async create(value) { if (state.failInbox) throw new Error('inbox unavailable'); calls.notifications.push(value); calls.logs.push('inbox'); return value; },
-    find(query) { calls.queries.push(['inbox', query]); const chain = { sort: () => chain, skip: n => { calls.skip = n; return chain; }, limit: async n => { calls.limit = n; return []; } }; return chain; },
+    find(query) { calls.queries.push(['inbox', query]); const chain = { sort: () => chain, skip: n => { calls.skip = n; return chain; }, limit: n => { calls.limit = n; return chain; }, lean: async () => [], then: (ok, bad) => Promise.resolve([]).then(ok, bad) }; return chain; },
     async countDocuments(query) { calls.queries.push(['count', query]); return 0; },
     async findOneAndUpdate(query, update) { calls.updates.push({ query, update }); return query.user === userId && query.company === company ? { _id: query._id, isRead: true } : null; },
     async updateMany(query, update) { calls.updates.push({ query, update }); },
@@ -73,7 +73,7 @@ function harness() {
       if (name.endsWith('/activityLogger.js') || name.endsWith('/activityLog.js')) return { logActivity: async () => {} };
       if (name.endsWith('/tokenUtils.js')) return { hashRefreshToken: value => 'hash:' + value };
       const normalized = path.relative(path.join(serverRoot, 'src'), path.resolve(path.dirname(path.join(serverRoot, relative)), name)).replaceAll('\\', '/').replace(/\.js$/, '.ts');
-      if (['utils/notifyClientBooking.ts','utils/clientPermissions.ts','errors/customErrors.ts','interfaces/expresstype.ts','controllers/portalPushController.ts'].includes(normalized)) return load('src/' + normalized);
+      if (['utils/notifyClientBooking.ts','utils/clientPermissions.ts','utils/notificationCategory.ts','errors/customErrors.ts','interfaces/expresstype.ts','controllers/portalPushController.ts'].includes(normalized)) return load('src/' + normalized);
       if (name.includes('/models/')) return {};
       return {};
     };

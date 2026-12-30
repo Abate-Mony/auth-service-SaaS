@@ -3,6 +3,7 @@ import { NotFoundError } from "../errors/customErrors.js";
 import { MiddlewareFn } from "../interfaces/expresstype.js";
 import Notification from "../models/Notification.js";
 import mongoose from "mongoose";
+import { categoryTypeFilter, notificationCategory } from "../utils/notificationCategory.js";
 
 const positiveInteger = (value: unknown, fallback: number, maximum: number): number => {
   const parsed = typeof value === "string" ? Number(value) : NaN;
@@ -16,28 +17,35 @@ const positiveInteger = (value: unknown, fallback: number, maximum: number): num
 export const getMyNotifications: MiddlewareFn = async (req, res) => {
   const userId = req.user.user_id;
   const scope = { user: userId, company: req.user.company_id };
+  // ?category=action|update narrows the list (the bell panel's tabs); the
+  // counts below always cover everything.
+  const listScope = { ...scope, ...categoryTypeFilter(req.query.category) };
   const page = positiveInteger(req.query.page, 1, 1_000_000);
   const limit = positiveInteger(req.query.limit, 20, 50);
 
-  const [notifications, total, unreadCount] = await Promise.all([
-    Notification.find(scope)
+  const [notifications, total, unreadCount, actionUnreadCount] = await Promise.all([
+    Notification.find(listScope)
       .sort({ createdAt: -1 })
       .skip((page - 1) * limit)
-      .limit(limit),
-    Notification.countDocuments(scope),
+      .limit(limit)
+      .lean(),
+    Notification.countDocuments(listScope),
     // Unread across everything, not just this page — a badge that reset to
     // "0 unread" once you'd paged past the first 20 would be worse than
     // useless, so this is a real count, not derived from `notifications`.
     Notification.countDocuments({ ...scope, isRead: false }),
+    // What the web bell's badge shows: only things waiting on the reader.
+    Notification.countDocuments({ ...scope, isRead: false, ...categoryTypeFilter("action") }),
   ]);
 
   res.status(StatusCodes.OK).json({
     success: true,
-    notifications,
+    notifications: notifications.map(n => ({ ...n, category: notificationCategory(n.type) })),
     page,
     totalPages: Math.max(1, Math.ceil(total / limit)),
     total,
     unreadCount,
+    actionUnreadCount,
   });
 };
 
