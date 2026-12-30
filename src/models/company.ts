@@ -308,6 +308,10 @@ const CompanySchema = new Schema(
       sparse: true,
       index: true,
     },
+
+    // When a manager hid the dashboard's getting-started checklist. It also
+    // stops showing on its own once every step is done.
+    onboardingChecklistHiddenAt: { type: Date, default: null },
   },
   {
     timestamps: true,

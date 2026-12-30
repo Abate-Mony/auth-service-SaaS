@@ -25,6 +25,7 @@ import { setDefaultInvoiceTemplate } from "../controllers/invoiceTemplateControl
 import { createApiKey, getApiKeys, revokeApiKey } from "../controllers/apiKeyController.js";
 import { getQuoteWorkflow, publishQuoteWorkflow, saveQuoteWorkflowDraft } from "../controllers/quoteWorkflowController.js";
 import { authorizePermissions } from "../middleware/authMiddleware.js";
+import { getOnboardingChecklist, hideOnboardingChecklist } from "../controllers/onboardingController.js";
 import { uploadAvatar } from "../middleware/multerMiddleware.js";
 
 const router = Router();
@@ -87,6 +88,10 @@ router.post("/quote-workflow/publish", authorizePermissions("admin"), publishQuo
 // literal segments so Express wouldn't actually confuse them) — the
 // pricing catalog is the same for every company, no admin gate needed.
 router.get("/plans", getPlanCatalog);
+
+// Dashboard getting-started checklist for new companies.
+router.get("/onboarding", authorizePermissions("admin", "manager"), getOnboardingChecklist);
+router.patch("/onboarding/hide", authorizePermissions("admin", "manager"), hideOnboardingChecklist);
 
 router.route("/plan")
     .get(getCompanyPlan)
