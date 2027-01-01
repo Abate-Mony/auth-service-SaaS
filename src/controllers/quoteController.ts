@@ -421,7 +421,7 @@ export const deleteQuote: MiddlewareFn = async (req, res) => {
 // download is built from the exact same code path as the one actually
 // emailed — see buildInvoicePdfDocument's identical comment in
 // invoiceController.ts for the persistTemplate reasoning.
-async function buildQuotePdfDocument(
+export async function buildQuotePdfDocument(
     quote: InstanceType<typeof Quote>,
     companyId: mongoose.Types.ObjectId,
     opts: { persistTemplate: boolean; explicitTemplateId?: string }

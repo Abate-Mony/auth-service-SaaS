@@ -7,7 +7,7 @@ import {
 import {
     getPortalMe,
     getPortalBookings, getPortalBooking, submitBookingReview,
-    getPortalQuotes, getPortalQuote, acceptPortalQuote, declinePortalQuote,
+    getPortalQuotes, getPortalQuote, downloadPortalQuotePdf, acceptPortalQuote, declinePortalQuote,
     getPortalInvoices, getPortalInvoice, downloadPortalInvoicePdf,
     getPortalSites, getPortalSite,
 } from "../controllers/portalController.js";
@@ -78,6 +78,7 @@ router.patch("/change-requests/:id/cancel", authenticateUser, requireClientAccou
 
 router.get("/quotes", authenticateUser, requireClientAccount, requireClientPermission("quote:read"), getPortalQuotes);
 router.get("/quotes/:id", authenticateUser, requireClientAccount, requireClientPermission("quote:read"), getPortalQuote);
+router.get("/quotes/:id/pdf", authenticateUser, requireClientAccount, requireClientPermission("quote:read"), downloadPortalQuotePdf);
 router.post("/quotes/:id/accept", authenticateUser, requireClientAccount, requireClientPermission("quote:accept"), acceptPortalQuote);
 router.post("/quotes/:id/decline", authenticateUser, requireClientAccount, requireClientPermission("quote:accept"), declinePortalQuote);
 

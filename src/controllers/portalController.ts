@@ -13,7 +13,7 @@ import Invoice from "../models/invoiceModel.js";
 import Site from "../models/siteModel.js";
 import { sanitizeUser } from "../utils/tokenUtils.js";
 import { toPortalBooking, toPortalQuote, toPortalInvoice, toPortalSite } from "../utils/portalSerializers.js";
-import { assertRespondable, applyQuoteResponse } from "./quoteController.js";
+import { assertRespondable, applyQuoteResponse, buildQuotePdfDocument } from "./quoteController.js";
 import { buildInvoicePdfDocument } from "./invoiceController.js";
 import { getEffectiveQuoteStatus, quoteStatusFilter } from "../utils/quoteExpiry.js";
 import { notifyUser } from "../utils/notifyUser.js";
@@ -53,7 +53,7 @@ export const getPortalMe: MiddlewareFn = async (req, res) => {
 
     const [user, company] = await Promise.all([
         User.findById(req.user.user_id),
-        Company.findById(req.user.company_id).select("name logo"),
+        Company.findById(req.user.company_id).select("name logo phone website emailSettings.replyToEmail"),
     ]);
     if (!user) throw new UnauthorizedError("Account not found.");
 
@@ -61,7 +61,18 @@ export const getPortalMe: MiddlewareFn = async (req, res) => {
         success: true,
         user: sanitizeUser(user),
         client: { _id: client._id, name: client.name },
-        company: company ? { name: company.name, logo: company.logo?.url ?? null } : null,
+        // Contact details clients can reach the business on. Email is the
+        // company's configured reply-to address only, never the owner's
+        // personal login email.
+        company: company
+            ? {
+                name: company.name,
+                logo: company.logo?.url ?? null,
+                phone: company.phone?.trim() || null,
+                email: company.emailSettings?.replyToEmail?.trim() || null,
+                website: company.website?.trim() || null,
+            }
+            : null,
     });
 };
 
@@ -332,6 +343,21 @@ export const downloadPortalInvoicePdf: MiddlewareFn = async (req, res) => {
 
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `attachment; filename="${invoice.invoiceNumber}.pdf"`);
+    doc.pipe(res);
+    doc.end();
+};
+
+// GET /portal/quotes/:id/pdf
+export const downloadPortalQuotePdf: MiddlewareFn = async (req, res) => {
+    const quote = await findPortalQuote(req);
+    const companyId = new mongoose.Types.ObjectId(req.user.company_id.toString());
+
+    // persistTemplate: false — same as the staff download and the portal
+    // invoice PDF: a download is a preview and never locks in a template.
+    const doc = await buildQuotePdfDocument(quote, companyId, { persistTemplate: false });
+
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="${quote.quoteNumber}.pdf"`);
     doc.pipe(res);
     doc.end();
 };
