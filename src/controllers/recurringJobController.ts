@@ -5,8 +5,15 @@ import { getReqUser, MiddlewareFn } from "../interfaces/expresstype.js";
 import Job from "../models/jobModel.js";
 import JobAssignment from "../models/JobAssignment.js";
 import recurringJobModel from "../models/recurringJobModel.js";
-import { toUtcDay } from "../utils/dates.js";
-import { logActivity, logActivityMany } from "../utils/logActivity.js";
+import { toUtcDay, TZ } from "../utils/dates.js";
+import Company from "../models/company.js";
+import { cancellableRecurringOccurrences, protectedRecurringAssignmentFilter } from "../utils/recurringCancellation.js";
+import { notifyUser } from "../utils/notifyUser.js";
+import { sendPushToUser } from "../utils/webPush.js";
+import { sendExpoPushToUser } from "../utils/expoPush.js";
+import { sendCompanyEmail } from "../utils/companyEmail.js";
+import { shouldNotify } from "../services/notificationPreferenceService.js";
+import { logActivity } from "../utils/logActivity.js";
 import { generateOccurrences } from "../utils/generateOccurrences.js";
 import { jobDurationMinutes } from "./jobController.js";
 import dayjs from "../utils/dayjsSetup.js";
@@ -153,13 +160,27 @@ export const getRecurringJobs: MiddlewareFn = async (req, res) => {
   });
 };
 
+/** The preview and mutation both use the company-local eligibility rule. */
+async function findCancellableOccurrences(scheduleId: string, companyId: string, timezone: string, now = new Date()) {
+  const today = toUtcDay(dayjs(now).tz(timezone).format("YYYY-MM-DD"));
+  const candidates = await Job.find({
+    recurringJob: scheduleId, company: companyId, isDeleted: false, isTemplate: { $ne: true },
+    date: { $gte: today }, status: { $in: ["published", "draft"] }, billingStatus: { $ne: "invoiced" },
+  }).select("_id date startTime status billingStatus updatedAt").lean();
+  if (!candidates.length) return [];
+  const protectedIds = await JobAssignment.find({
+    job: { $in: candidates.map(j => j._id) }, ...protectedRecurringAssignmentFilter,
+  }).distinct("job");
+  return cancellableRecurringOccurrences(candidates, new Set(protectedIds.map(String)), now, timezone);
+}
+
 /**
  * GET /recurring-jobs/:id
  * One schedule with its upcoming occurrences, so the detail page can show
  * exactly what's scheduled before a manager decides to change or cancel it.
  */
 export const getRecurringJob: MiddlewareFn = async (req, res) => {
-  const { id } = req.params;
+  const id = String(req.params.id);
 
   const schedule = await recurringJobModel
     .findOne({ _id: id, company: getReqUser(req).company_id })
@@ -173,13 +194,19 @@ export const getRecurringJob: MiddlewareFn = async (req, res) => {
 
   const occurrences = await Job.find({
     recurringJob: id,
+    company: String(getReqUser(req).company_id),
     isDeleted: false,
+    isTemplate: { $ne: true },
   })
     .sort({ date: 1 })
     .select("title date startTime endTime status requiredWorkers")
     .lean();
 
-  const today = toUtcDay(new Date());
+  const companyId = String(getReqUser(req).company_id);
+  const company = await Company.findById(companyId).select("timezone").lean();
+  const timezone = company?.timezone ?? TZ;
+  const today = toUtcDay(dayjs().tz(timezone).format("YYYY-MM-DD"));
+  const cancellableUpcomingCount = (await findCancellableOccurrences(id, companyId, timezone)).length;
   const upcoming = occurrences.filter(o => o.date >= today);
   const past = occurrences.filter(o => o.date < today);
 
@@ -187,6 +214,7 @@ export const getRecurringJob: MiddlewareFn = async (req, res) => {
     success: true,
     schedule,
     occurrences: { upcoming, past, total: occurrences.length },
+    cancellableUpcomingCount,
   });
 };
 
@@ -414,69 +442,102 @@ export const updateRecurringJob: MiddlewareFn = async (req, res) => {
  * timesheet, and someone currently on site doesn't lose their shift.
  */
 export const cancelRecurringJob: MiddlewareFn = async (req, res) => {
-  const { id } = req.params;
-  const { cancelFutureJobs = false } = req.body;
-
-  const schedule = await recurringJobModel.findOne({ _id: id, company: getReqUser(req).company_id });
+  const id = String(req.params.id);
+  const cancelFutureJobs = req.body?.cancelFutureJobs === true;
+  const companyId = String(getReqUser(req).company_id);
+  const actor = getReqUser(req).user_id;
+  const schedule = await recurringJobModel.findOne({ _id: id, company: companyId });
   if (!schedule) throw new NotFoundError("Recurring schedule not found");
 
   schedule.active = false;
   await schedule.save();
 
   let cancelledJobs = 0;
-  let notifiedWorkers: string[] = [];
+  const affected = new Map<string, { email: string; count: number }>();
 
   if (cancelFutureJobs) {
-    const today = toUtcDay(new Date());
+    const company = await Company.findById(companyId).select("timezone").lean();
+    const timezone = company?.timezone ?? TZ;
+    const futureJobs = await findCancellableOccurrences(id, companyId, timezone);
 
-    const futureJobs = await Job.find({
-      recurringJob: id,
-      date: { $gte: today },
-      status: { $nin: ["completed", "cancelled"] },
-      isDeleted: false,
-    })
-      .select("_id date")
-      .lean();
+    // Job.status can remain "published" while a worker is on site.
+    const cancelOccurrence = async (job: typeof futureJobs[number]) => {
+      const protectedQuery = { job: job._id, ...protectedRecurringAssignmentFilter };
+      if (!cancellableRecurringOccurrences([job], new Set(), new Date(), timezone).length ||
+          await JobAssignment.exists(protectedQuery)) return;
 
-    const futureJobIds = futureJobs.map(j => j._id);
+      const cancelledAt = new Date();
+      const changed = await Job.findOneAndUpdate({
+        _id: job._id, company: companyId, recurringJob: id, isDeleted: false,
+        date: job.date, startTime: job.startTime, status: job.status,
+        updatedAt: job.updatedAt, billingStatus: { $ne: "invoiced" },
+      }, { $set: { status: "cancelled" } }, { new: true }).lean();
+      if (!changed) return;
 
-    if (futureJobIds.length) {
-      // Workers who'd accepted need telling — collect them before the update
-      const affected = await JobAssignment.find({
-        job: { $in: futureJobIds },
-        status: "accepted",
-      })
-        .populate("worker", "fullname email")
-        .lean();
+      // Re-check after claiming the job as well, before touching assignments.
+      if (await JobAssignment.exists(protectedQuery)) {
+        await Job.updateOne({ _id: job._id, status: "cancelled", updatedAt: changed.updatedAt },
+          { $set: { status: job.status } });
+        return;
+      }
 
-      notifiedWorkers = [
-        ...new Set(affected.map((a: any) => a.worker?.email).filter(Boolean)),
-      ];
+      const accepted = await JobAssignment.find({
+        job: job._id, isDeleted: false, status: "accepted", checkedInAt: null, checkedOutAt: null,
+        billingStatus: { $ne: "invoiced" },
+      }).populate("worker", "email").lean();
 
-      const result = await Job.updateMany(
-        { _id: { $in: futureJobIds } },
-        { status: "cancelled" }
-      );
-      cancelledJobs = result.modifiedCount;
-
-      await JobAssignment.updateMany(
-        { job: { $in: futureJobIds }, status: { $in: ["pending", "accepted"] } },
-        {
-          status: "cancelled",
+      await JobAssignment.updateMany({
+        job: job._id, isDeleted: false, status: { $in: ["pending", "accepted"] },
+        checkedInAt: null, checkedOutAt: null, billingStatus: { $ne: "invoiced" },
+        actualMinutes: { $not: { $gt: 0 } }, approvedMinutes: { $not: { $gt: 0 } },
+      }, {
+        $set: {
+          status: "cancelled", cancelledAt, cancelledBy: actor, cancellationType: "job",
           cancellationReason: "Recurring shift cancelled by manager",
+        },
+      });
+      cancelledJobs++;
+      if (accepted.length) {
+        const cancelledIds = new Set((await JobAssignment.find({
+          _id: { $in: accepted.map(a => a._id) }, status: "cancelled", cancelledAt, cancelledBy: actor,
+        }).distinct("_id")).map(String));
+        for (const a of accepted) {
+          const worker = a.worker as any;
+          if (!worker?._id || !cancelledIds.has(String(a._id))) continue;
+          const key = String(worker._id);
+          affected.set(key, { email: worker.email ?? "", count: (affected.get(key)?.count ?? 0) + 1 });
         }
-      );
+      }
+      await logActivity({
+        job: job._id, jobDate: job.date, type: "job_cancelled", actor,
+        metadata: { reason: "Recurring schedule cancelled" },
+      });
+    };
 
-      await logActivityMany(
-        futureJobs.map(j => ({
-          job: j._id,
-          jobDate: j.date,
-          type: "job_cancelled" as const,
-          actor: getReqUser(req).user_id,
-          metadata: { reason: "Recurring schedule cancelled" },
-        }))
-      );
+    // Bound DB concurrency even for long-running schedules.
+    for (let i = 0; i < futureJobs.length; i += 10) {
+      await Promise.all(futureJobs.slice(i, i + 10).map(cancelOccurrence));
     }
+
+    // One summary per affected accepted worker, not an alert for every date.
+    const template = affected.size ? await Job.findById(schedule.templateJob).select("title").lean() : null;
+    const title = "Recurring shifts cancelled";
+    const link = "/worker/jobs";
+    await Promise.allSettled(Array.from(affected, async ([userId, { email, count }]) => {
+      const body = `${count} upcoming ${count === 1 ? "shift" : "shifts"} you accepted${template?.title ? ` for ${template.title}` : ""} ${count === 1 ? "has" : "have"} been cancelled. Check your schedule.`;
+      const payload = { title, body, tag: `recurring-cancelled-${id}`, url: link };
+      // Best-effort and independent per channel; preferences are respected.
+      await Promise.allSettled([
+        notifyUser({ userId, companyId, event: "shift_cancelled", title, body, link }),
+        (async () => { if (await shouldNotify(userId, "shift_cancelled", "push")) {
+          await Promise.allSettled([sendPushToUser(userId, payload), sendExpoPushToUser(userId, payload)]);
+        } })(),
+        (async () => { if (email && await shouldNotify(userId, "shift_cancelled", "email")) {
+          const escaped = body.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+          await sendCompanyEmail({ company: companyId, to: email, subject: title, text: body, html: `<p>${escaped}</p>` });
+        } })(),
+      ]);
+    }));
   }
 
   res.status(StatusCodes.OK).json({
@@ -485,7 +546,7 @@ export const cancelRecurringJob: MiddlewareFn = async (req, res) => {
       ? `Schedule stopped and ${cancelledJobs} upcoming shift${cancelledJobs === 1 ? "" : "s"} cancelled.`
       : "Schedule stopped. Shifts already scheduled are unchanged.",
     cancelledJobs,
-    notifiedWorkers,
+    notifiedWorkers: [...affected.values()].map(w => w.email).filter(Boolean),
   });
 };
 
