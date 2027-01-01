@@ -119,7 +119,7 @@ export async function generateOccurrences(
   // Atomically claim this window before doing any work, so a creation request
   // racing the cron tick can't both generate the same range.
   const claim = await recurringJobModel.updateOne(
-    { _id: recurring._id, generatedUntil: recurring.generatedUntil ?? null },
+    { _id: recurring._id, active: true, generatedUntil: recurring.generatedUntil ?? null },
     { generatedUntil: toUtcDay(until) }
   );
   if (claim.matchedCount === 0) return [];
@@ -172,6 +172,8 @@ export async function generateOccurrences(
     }));
 
   if (!toCreate.length) return [];
+  // A schedule may have been stopped while this generator prepared dates.
+  if (!(await recurringJobModel.exists({ _id: recurring._id, active: true }))) return [];
 
   // ordered:false so a single duplicate-key rejection from the unique index
   // doesn't abort the rest of the batch.
