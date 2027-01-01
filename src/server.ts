@@ -9,6 +9,7 @@ import dns from "node:dns";
 dns.setDefaultResultOrder("ipv4first");
 import "express-async-errors";
 import express from "express";
+import { createDevRequestLogger } from "./middleware/devRequestLogger.js";
 import mongoose from "mongoose";
 import path, { dirname } from "path";
 import { fileURLToPath } from "url";
@@ -64,6 +65,9 @@ import analyticsRouter from "./routes/analyticsRouter.js";
 import reportRouter from "./routes/reportRouter.js";
 import notificationRouter from "./routes/notificationRouter.js";
 const app = express();
+// Mount before other middleware and routes to include errors and webhooks.
+const devRequestLogger = createDevRequestLogger();
+if (devRequestLogger) app.use(devRequestLogger);
 // crossOriginResourcePolicy defaults to "same-origin", which would block the
 // frontend (a different subdomain) from loading anything under /public —
 // contentSecurityPolicy is also off since this is a pure JSON API with no

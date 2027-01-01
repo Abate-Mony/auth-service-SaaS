@@ -1,5 +1,9 @@
-{ "ignore": [
-      "node_modules",
-      "public"
-    ]
+{
+  "ignore": [
+    "node_modules",
+    "public"
+  ],
+  "env": {
+    "NODE_ENV": "development"
   }
+}
